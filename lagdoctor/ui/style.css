@@ -663,3 +663,12 @@ nav a i svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.
 .hm-gm.warn .hm-pw{box-shadow:inset 0 0 0 1px rgba(255,181,71,.5)}.hm-gm.warn .hm-pw small{color:var(--warn)}
 .hm-ver{color:var(--a2);font-size:12.5px;cursor:pointer}
 @media (max-width:1100px){.hm-gm{width:auto}}
+
+.gm-auto{display:flex;align-items:center;gap:16px;padding:14px 18px;margin:-8px 0 26px;border-radius:14px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px var(--line2)}
+.gm-auto .ga-t{flex:1;min-width:0}.gm-auto .ga-t b{display:block;font-size:14.5px}.gm-auto .ga-t small{color:var(--mut);font-size:12.5px}
+.gm-auto .ga-t em{color:var(--warn);font-style:normal}
+.gm-auto .ga-d{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:13px}
+.gm-auto .ga-d input[type=range]{width:200px;accent-color:var(--a2);cursor:pointer}
+.gm-auto .ga-d b{min-width:72px;color:var(--fg);font-size:13.5px}
+.gm-auto.off .ga-d{opacity:.45}.gm-auto .ga-d input:disabled{cursor:default}
+@media (max-width:900px){.gm-auto{flex-wrap:wrap}.gm-auto .ga-d{width:100%}}

@@ -1,3 +1,10 @@
+## LagDoctor 5.25.36
+
+- Game mode: nuova spunta "Avvia con Windows" nella sua pagina, separata dall'avvio di LagDoctor. Accesa: la game
+  mode parte da sola all'accensione del PC, anche con LagDoctor chiuso; spenta: parte solo quando apri LagDoctor.
+  Con un ritardo regolabile da subito a 1 minuto. Di base resta accesa e subito, come prima.
+- Verifica completa: l'avvio con Windows della game mode spento apposta non viene piu' segnalato come problema.
+
 ## LagDoctor 5.25.35
 
 - Game mode: riconosce gli emulatori come giochi: PCSX2, RPCS3, DuckStation, PPSSPP, Dolphin, Cemu, Ryujinx,

@@ -1602,17 +1602,51 @@ def _pythonw():
     return pw if os.path.isfile(pw) else sys.executable
 
 
-def enable():
-    """Crea l'attivita' che parte con Windows (con i permessi di amministratore) e avvia subito la game mode."""
-    c = load_config()
-    c["enabled"] = True
-    save_config(c)
+MAX_DELAY = 60  # secondi di ritardo massimo dell'avvio con Windows
+
+
+def autostart_of(c):
+    """(parte con Windows?, ritardo in secondi). Di base: si', subito (come le versioni precedenti)."""
+    try:
+        d = max(0, min(MAX_DELAY, int(c.get("delay") or 0)))
+    except (TypeError, ValueError):
+        d = 0
+    return c.get("autostart", True) is not False, d
+
+
+def apply_autostart(c):
+    """Crea (con il ritardo scelto) o toglie l'attivita' che avvia la game mode all'accesso a Windows."""
+    on, delay = autostart_of(c)
+    if not (c.get("enabled") and on):
+        _run(["schtasks", "/Delete", "/TN", TASK, "/F"])
+        return True
     cmd = paths.gui_cmd("--gamemode")
-    code, out = _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd),
-                      "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"])
+    code, out = _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd), "/SC", "ONLOGON", "/RL", "HIGHEST",
+                      *(["/DELAY", "%04d:%02d" % (delay // 60, delay % 60)] if delay else []), "/F"])
     if code != 0:
         raise RuntimeError("non riesco a creare l'avvio automatico: " + out[-200:])
     schedtask.fix(TASK)  # parte anche a batteria, non viene chiusa staccando la corrente ne' dopo 3 giorni
+    return True
+
+
+def set_autostart(on=None, delay=None):
+    c = load_config()
+    if on is not None:
+        c["autostart"] = bool(on)
+    if delay is not None:
+        c["delay"] = max(0, min(MAX_DELAY, int(delay)))
+    save_config(c)
+    apply_autostart(c)
+    return c
+
+
+def enable():
+    """Accende la game mode: avvio con Windows (se scelto) e programma invisibile subito."""
+    c = load_config()
+    c["enabled"] = True
+    save_config(c)
+    apply_autostart(c)
+    cmd = paths.gui_cmd("--gamemode")
     if not daemon_pid():
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True
@@ -1684,8 +1718,10 @@ def ensure_running():
     if not c.get("enabled"):
         return False
     cmd = paths.gui_cmd("--gamemode")
-    if _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd), "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"])[0] == 0:
-        schedtask.fix(TASK)
+    try:
+        apply_autostart(c)
+    except Exception as e:
+        log("avvio con Windows non ricreato: %s" % e)
     if not daemon_pid():
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True

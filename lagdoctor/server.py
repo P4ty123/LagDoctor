@@ -320,6 +320,8 @@ def gamemode_post(b):
                 if b.get("priority") in gamemode.PRIORITY:
                     g["priority"] = b["priority"]
         gamemode.save_config(c)
+    elif act == "autostart":
+        gamemode.set_autostart(b.get("on"), b.get("delay"))
     elif act == "opt":
         if b.get("id") in gamemode.DEFAULT_OPTS:
             c["opts"][b["id"]] = bool(b.get("value"))

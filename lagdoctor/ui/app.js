@@ -1225,6 +1225,7 @@ async function gamemodePage(scanAgain) {
   const nOn = c.games.filter((g) => g.on).length, optOn = r.options.filter((o) => c.opts[o.id]).length;
   const icons = new Set(r.icons || []);
   const playing = new Set((st.active ? st.games || [] : []).map((x) => String(x).toLowerCase()));
+  const auto = c.autostart !== false;
   let state, k, title, sub;
   if (!c.enabled) { state = "off"; k = "Spenta"; title = "La game mode e' spenta"; sub = "Accendila: parte da sola con Windows e si attiva quando apri uno dei giochi qui sotto."; }
   else if (!st.running) { state = "warn"; k = "Non in esecuzione"; title = "Il programma della game mode non sta girando"; sub = "Spegnila e riaccendila con il tasto qui a sinistra."; }
@@ -1244,9 +1245,14 @@ async function gamemodePage(scanAgain) {
     <div class="gm-hero ${state}" id="gm-status">
       <button class="gm-power" id="gm-power" title="${c.enabled ? "Spegni la game mode" : "Accendi la game mode"}">${icoSvg(GM_PW)}</button>
       <div class="gm-state"><div class="gm-k">${k}</div><div class="gm-t">${title}</div>
-        <div class="gm-links">${st.active ? '<a id="gm-ver-btn">Verifica ottimizzazioni</a>' : ""}${(st.actions || []).length ? `<a id="gm-acts">Cosa ha fatto ${st.active ? "ora" : "l'ultima volta"}</a>` : ""}
-          ${c.enabled && !st.active ? `<span>${st.autostart ? "Parte da sola con Windows" : "Avvio con Windows non attivo"}</span>` : ""}</div></div>
+        <div class="gm-links">${st.active ? '<a id="gm-ver-btn">Verifica ottimizzazioni</a>' : ""}${(st.actions || []).length ? `<a id="gm-acts">Cosa ha fatto ${st.active ? "ora" : "l'ultima volta"}</a>` : ""}</div></div>
       <div class="gm-nums"><div><b>${nOn}</b><small>giochi seguiti</small></div><div><b>${optOn}</b><small>azioni attive</small></div></div>
+    </div>
+    <div class="gm-auto ${auto ? "" : "off"}">
+      <label class="switch"><input type="checkbox" id="gm-auto" ${auto ? "checked" : ""}><span></span></label>
+      <div class="ga-t"><b>Avvia con Windows</b><small>${auto ? "Parte da sola all'accensione del PC, anche con LagDoctor chiuso"
+        : "Parte solo quando apri LagDoctor"}${c.enabled && auto && !st.autostart ? ' · <em>non risulta attivo: spegni e riaccendi</em>' : ""}</small></div>
+      <div class="ga-d"><span>Ritardo</span><input type="range" id="gm-delay" min="0" max="60" step="5" value="${c.delay || 0}" ${auto ? "" : "disabled"}><b id="gm-delay-v"></b></div>
     </div>
     ${(st.errors || []).length ? `<ul class="gm-err">${st.errors.map((a) => "<li>" + esc(a) + "</li>").join("")}</ul>` : ""}
     <div class="gm-sec"><h2>Giochi</h2><span class="mut gm-cnt">${c.games.length} trovati${r.added ? ` · <b>${r.added} nuovi</b>` : ""}</span><span class="grow"></span>
@@ -1274,6 +1280,14 @@ async function gamemodePage(scanAgain) {
     if (c.enabled) { toast("Spengo la game mode e rimetto tutto com'era..."); post({ action: "disable" }); }
     else post({ action: "enable" }, "Game mode accesa");
   };
+  const dTxt = (v) => Number(v) === 0 ? "subito" : Number(v) === 60 ? "1 minuto" : v + " secondi";
+  const gd = $("#gm-delay"), gdv = $("#gm-delay-v");
+  gdv.textContent = dTxt(gd.value);
+  gd.oninput = () => { gdv.textContent = dTxt(gd.value); };
+  gd.onchange = () => post({ action: "autostart", delay: Number(gd.value) },
+    Number(gd.value) ? `La game mode partira' ${dTxt(gd.value)} dopo l'accesso a Windows` : "La game mode partira' subito all'accesso a Windows");
+  $("#gm-auto").onchange = (e) => post({ action: "autostart", on: e.target.checked },
+    e.target.checked ? "La game mode partira' con Windows" : "La game mode non partira' piu' con Windows: parte quando apri LagDoctor");
   $("#gm-scan").onclick = () => { $("#gm-scan").disabled = true; toast("Cerco i giochi installati..."); gamemodePage(true); };
   $("#gm-add").onclick = gmAdd;
   $$("[data-on]").forEach((x) => x.onchange = () => post({ action: "game", id: x.dataset.on, on: x.checked }));
