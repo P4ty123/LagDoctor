@@ -701,14 +701,15 @@ nav a i svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.
 .pl-btns button{display:flex;align-items:center;justify-content:center;gap:8px}
 .pl-btns svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.pl-btns .ic{display:inline-grid}
 .pl-cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}
-.pl-cat{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;text-align:left;color:var(--fg);background:rgba(255,255,255,.03);
+.pl-cat{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:14px 16px;border-radius:14px;text-align:left;color:var(--fg);background:rgba(255,255,255,.03);
   box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer;transition:.15s}
 .pl-cat:hover{background:rgba(255,255,255,.06)}
 .pl-cat.sel{background:color-mix(in srgb,var(--c) 10%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
 .pl-ci{width:38px;height:38px;flex:none;border-radius:11px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
 .pl-ci svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.pl-cn{flex:1;min-width:0}.pl-cn b{display:block;font-size:14.5px}.pl-cn small{color:var(--mut);font-size:12px}
-.pl-cs{font-weight:700;font-size:14px;white-space:nowrap}
+.pl-ct{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.pl-cat b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl-cat small{color:var(--mut);font-size:12px}
+.pl-cs{font-weight:700;font-size:15px;white-space:nowrap}
 .pl-panel{border-radius:16px;background:rgba(255,255,255,.02);box-shadow:inset 0 0 0 1px var(--line2);padding:4px 18px}
 .pl-row{display:flex;align-items:center;gap:14px;padding:12px 2px;border-bottom:1px solid var(--line2)}.pl-row:last-child{border-bottom:none}
 .pl-row .pl-name{cursor:pointer;min-width:0}.pl-row .pl-name b{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14.5px}

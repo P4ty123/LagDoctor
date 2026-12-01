@@ -936,8 +936,9 @@ async function pulitorePage(job) {
   /* categorie */
   const catOf = (g) => r.items.filter((i) => i.group === g.id);
   const catCard = (g) => { const its = catOf(g), onN = its.filter((i) => i.on).length, b = its.filter((i) => i.on).reduce((a, i) => a + sz(i), 0);
-    return `<button class="pl-cat ${S.plCat === g.id ? "sel" : ""}" data-cat="${g.id}" style="--c:${g.color}"><span class="pl-ci">${icoSvg(PL_IC[g.id] || PL_IC.extra)}</span>
-      <span class="pl-cn"><b>${esc(g.name)}</b><small>${onN} di ${its.length} accese</small></span><span class="pl-cs">${scan && onN ? bytesIt(b) : ""}</span></button>`; };
+    return `<button class="pl-cat ${S.plCat === g.id ? "sel" : ""}" data-cat="${g.id}" style="--c:${g.color}">
+      <span class="pl-ct"><span class="pl-ci">${icoSvg(PL_IC[g.id] || PL_IC.extra)}</span><span class="pl-cs">${scan && onN ? bytesIt(b) : ""}</span></span>
+      <b>${esc(g.name)}</b><small>${onN} di ${its.length} accese</small></button>`; };
   const rowHtml = (i) => {
     const m = scan && scan[i.id], res = justDone && last.items && last.items[i.id];
     let right = "";
