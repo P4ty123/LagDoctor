@@ -55,8 +55,8 @@ for item in C.ITEMS:
     files = []
     for t in C._targets(item):
         p = C._env(t["path"]).replace("*", "prova")
-        if "Windows.old" in p:
-            continue
+        if "Windows.old" in p or item["id"] == "eventlogs":
+            continue  # Windows.old: non c'e'; registri eventi: si svuotano con wevtutil, non cancellando file
         pat = t["pats"][0]
         name = "prova_pulitore.tmp" if pat == "*" else pat.replace("*", "prova")
         try:
