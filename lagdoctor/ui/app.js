@@ -930,7 +930,7 @@ async function pulitorePage(job) {
   if (busy) {
     const n = r.items.findIndex((i) => i.id === live) + 1;
     sum = `<div class="pl-k">${cleaning ? "Pulizia in corso" : "Analisi in corso"}</div><div class="pl-prog"><i style="width:${Math.round(n / r.items.length * 100)}%"></i></div><div class="pl-s">${esc((job.messages[job.messages.length - 1] || "").replace(/^(Calcolo|Pulisco): /, ""))}</div>`;
-  } else if (scan) sum = `<div class="pl-k">Da liberare</div><div class="pl-big">${bytesIt(total)}</div><div class="pl-s">con ${on.length} voci accese${on.some((i) => i.slow) ? " (+ WinSxS, si vede alla fine)" : ""}</div>`;
+  } else if (scan) sum = `<div class="pl-k">Da liberare</div><div class="pl-big">${bytesIt(total)}</div>${on.some((i) => i.slow) ? '<div class="pl-s">+ WinSxS, si vede alla fine</div>' : ""}`;
   else if (justDone) sum = `<div class="pl-k ok">${hsv("check")}Pulizia completata</div><div class="pl-big ok">${bytesIt(last.freed)}</div><div class="pl-s">liberati. Premi Analizza per ricontrollare.</div>`;
   else sum = `<div class="pl-s">Premi <b>Analizza</b>: calcola lo spazio di ogni voce senza cancellare niente.</div>`;
   /* categorie */
@@ -938,7 +938,7 @@ async function pulitorePage(job) {
   const catCard = (g) => { const its = catOf(g), onN = its.filter((i) => i.on).length, b = its.filter((i) => i.on).reduce((a, i) => a + sz(i), 0);
     return `<button class="pl-cat ${S.plCat === g.id ? "sel" : ""}" data-cat="${g.id}" style="--c:${g.color}">
       <span class="pl-ct"><span class="pl-ci">${icoSvg(PL_IC[g.id] || PL_IC.extra)}</span><span class="pl-cs">${scan && onN ? bytesIt(b) : ""}</span></span>
-      <b>${esc(g.name)}</b><small>${onN} di ${its.length} accese</small></button>`; };
+      <b>${esc(g.name)}</b><small>${onN} di ${its.length}</small></button>`; };
   const rowHtml = (i) => {
     const m = scan && scan[i.id], res = justDone && last.items && last.items[i.id];
     let right = "";
