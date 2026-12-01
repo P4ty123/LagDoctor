@@ -274,7 +274,7 @@ const HI = {
   tune: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 };
 const hsv = (k) => `<svg viewBox="0 0 24 24">${HI[k]}</svg>`;
-const ACT_IC = { gamemode: ["play", "#2ee59d"], backup: ["arch", "#00d4ff"], tweaks: ["tune", "#a78bfa"], analisi: ["rec", "#ff5c7a"], fixpc: ["wrench", "#ff8a5c"] };
+const ACT_IC = { gamemode: ["play", "#2ee59d"], backup: ["arch", "#00d4ff"], tweaks: ["tune", "#a78bfa"], analisi: ["rec", "#ff5c7a"], fixpc: ["wrench", "#ff8a5c"], pulitore: ["trash", "#38bdf8"] };
 function quando(t) {
   const d = new Date(t * 1000), now = new Date();
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -894,8 +894,113 @@ function undoDialog() {
 function soonPage(title, sub) {
   main().innerHTML = `<h1>${title}</h1><p class="sub">${sub}</p><div class="empty">In arrivo nei prossimi aggiornamenti.</div>`;
 }
-function pulitorePage() { soonPage("Pulitore", "Pulizia dei file inutili che occupano spazio sul disco."); }
+/* ------------------------------------------------------------------ PULITORE */
+const PL_IC = {
+  windows: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+  browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  giochi: '<path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-3.98 3.6L2 15.5A2.5 2.5 0 0 0 6.3 17.4L8.5 15h7l2.2 2.4a2.5 2.5 0 0 0 4.3-1.9l-.7-6.9A4 4 0 0 0 17.3 5z"/>',
+  extra: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  personali: '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  broom: '<path d="M20.5 3.5l-7 7"/><path d="M13.5 10.5c1.4 1.4 1.4 3.2.4 4.6L10 21l-7-7 5.9-3.9c1.4-1 3.2-1 4.6.4z"/><path d="M6.5 17.5l2-2M8.5 19.5l1.5-1.5M4.5 15.5l1.5-1.5"/>',
+};
+function bytesIt(b) {
+  if (b === null || b === undefined) return "";
+  if (b < 1024 * 1024) return b > 0 ? "meno di 1 MB" : "0 MB";
+  if (b < 1024 ** 3) return Math.round(b / 1024 ** 2) + " MB";
+  return (b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0).replace(".", ",") + " GB";
+}
+async function pulitorePage(job) {
+  let r;
+  try { r = await api("/api/cleaner"); } catch (e) { main().innerHTML = `<h1>Pulitore</h1><div class="empty">Errore: ${esc(e.message)}</div>`; return; }
+  if (S.page !== "pulitore") return;
+  const busy = job && job.status === "running", live = busy && job.live ? job.live.id : null;
+  const cleaning = busy && /^Pulisco/.test(job.messages[job.messages.length - 1] || "");
+  const scan = r.scan && r.scan.items, last = r.last;
+  const justDone = !scan && last && Date.now() / 1000 - last.time < 900;
+  const on = r.items.filter((i) => i.on), sz = (i) => scan && scan[i.id] ? scan[i.id].bytes || 0 : 0;
+  const total = on.reduce((a, i) => a + sz(i), 0);
+  if (!S.plCat || !r.groups.some((g) => g.id === S.plCat)) S.plCat = r.groups[0].id;
+  /* dischi */
+  const drv = (d) => `<button class="pl-drv ${d.on ? "on" : ""}" data-drv="${d.drive}" ${busy ? "disabled" : ""}>
+      <span class="pl-dh"><span class="pl-dl">${hsv("disk")}${esc(d.drive)}</span>${d.system ? '<span class="pl-tag">Windows</span>' : ""}<span class="pl-chk">${hsv("check")}</span></span>
+      <span class="pl-bar"><i style="width:${Math.round(d.used / d.total * 100)}%"></i></span>
+      <span class="pl-dn"><b>${bytesIt(d.free)}</b> liberi su ${bytesIt(d.total)}</span></button>`;
+  /* riepilogo */
+  let sum;
+  if (busy) {
+    const n = r.items.findIndex((i) => i.id === live) + 1;
+    sum = `<div class="pl-k">${cleaning ? "Pulizia in corso" : "Analisi in corso"}</div><div class="pl-prog"><i style="width:${Math.round(n / r.items.length * 100)}%"></i></div><div class="pl-s">${esc((job.messages[job.messages.length - 1] || "").replace(/^(Calcolo|Pulisco): /, ""))}</div>`;
+  } else if (scan) sum = `<div class="pl-k">Da liberare</div><div class="pl-big">${bytesIt(total)}</div>${on.some((i) => i.slow) ? '<div class="pl-s">+ WinSxS, si vede alla fine</div>' : ""}`;
+  else if (justDone) sum = `<div class="pl-k ok">${hsv("check")}Pulizia completata</div><div class="pl-big ok">${bytesIt(last.freed)}</div><div class="pl-s">liberati. Premi Analizza per ricontrollare.</div>`;
+  else sum = `<div class="pl-s">Premi <b>Analizza</b>: calcola lo spazio di ogni voce senza cancellare niente.</div>`;
+  /* categorie */
+  const catOf = (g) => r.items.filter((i) => i.group === g.id);
+  const catCard = (g) => { const its = catOf(g), onN = its.filter((i) => i.on).length, b = its.filter((i) => i.on).reduce((a, i) => a + sz(i), 0);
+    return `<button class="pl-cat ${S.plCat === g.id ? "sel" : ""}" data-cat="${g.id}" style="--c:${g.color}">
+      <span class="pl-ct"><span class="pl-ci">${icoSvg(PL_IC[g.id] || PL_IC.extra)}</span><span class="pl-cs">${scan && onN ? bytesIt(b) : ""}</span></span>
+      <b>${esc(g.name)}</b><small>${onN} di ${its.length}</small></button>`; };
+  const rowHtml = (i) => {
+    const m = scan && scan[i.id], res = justDone && last.items && last.items[i.id];
+    let right = "";
+    if (live === i.id) right = '<span class="pl-spin"></span>';
+    else if (res) right = `<span class="pl-sz ok">${res.freed ? "-" + bytesIt(res.freed) : "fatto"}</span>`;
+    else if (i.slow) right = '<span class="pl-sz mut">lenta</span>';
+    else if (m && m.nospace) right = '<span class="pl-sz mut">privacy</span>';
+    else if (m && !m.found) right = '<span class="pl-sz mut">non presente</span>';
+    else if (m) right = `<span class="pl-sz ${m.bytes > 500 * 1024 ** 2 ? "big" : ""}">${bytesIt(m.bytes)}</span>`;
+    return `<div class="pl-row ${i.on ? "" : "off"}">
+      <label class="switch"><input type="checkbox" data-pl="${i.id}" ${i.on ? "checked" : ""} ${busy ? "disabled" : ""}><span></span></label>
+      <div class="grow pl-name" data-pldoc="${i.id}" title="Clicca per sapere cosa fa"><b>${esc(i.name)}${i.warn ? `<i class="pl-warn">${hsv("warn")}</i>` : ""}</b><small>${esc(res && res.note ? res.note : i.short)}</small></div>${right}</div>`;
+  };
+  const g = r.groups.find((x) => x.id === S.plCat);
+  main().innerHTML = `<h1>Pulitore</h1><p class="sub">Libera spazio togliendo i file che Windows e i programmi ricreano da soli. Le voci con ${hsv("warn").replace("<svg", '<svg class="pl-inl"')} sono spente all'inizio: leggi l'avviso prima di accenderle.</p>
+    <div class="pl-hero ${justDone ? "done" : ""}">
+      <div class="pl-drives"><div class="pl-lbl">Dischi da pulire</div><div class="pl-dlist">${r.drives.map(drv).join("")}</div></div>
+      <div class="pl-sum">${sum}</div>
+      <div class="pl-btns">
+        <button class="ghost" id="pl-scan" ${busy ? "disabled" : ""}>${hsv("scan")}${scan ? "Analizza di nuovo" : "Analizza"}</button>
+        <button id="pl-run" ${busy || !on.length ? "disabled" : ""}><span class="ic">${icoSvg(PL_IC.broom)}</span>${scan && total ? "Pulisci " + bytesIt(total) : "Pulisci"}</button></div>
+    </div>
+    <div class="pl-cats">${r.groups.map(catCard).join("")}</div>
+    <div class="pl-panel" style="--c:${g.color}">${catOf(g).map(rowHtml).join("")}</div>
+    <p class="mut" style="font-size:12px;margin-top:18px">Clicca sul nome di una voce per sapere cosa toglie. I file in uso dai programmi aperti vengono saltati: niente viene chiuso a forza.</p>`;
 
+  $$("[data-cat]").forEach((x) => x.onclick = () => { S.plCat = x.dataset.cat; pulitorePage(job); });
+  $$("[data-drv]").forEach((x) => x.onclick = async () => {
+    const sel = r.drives.filter((d) => d.on).map((d) => d.drive), k = x.dataset.drv;
+    const next = sel.includes(k) ? sel.filter((d) => d !== k) : sel.concat(k);
+    if (!next.length) return toast("Scegli almeno un disco");
+    try { await api("/api/cleaner/drives", { drives: next }); } catch (e) { toast("Errore: " + e.message); }
+    pulitorePage();
+  });
+  $$("[data-pl]").forEach((x) => x.onchange = async () => {
+    try { await api("/api/cleaner/toggle", { id: x.dataset.pl, on: x.checked }); } catch (e) { toast("Errore: " + e.message); }
+    pulitorePage();
+  });
+  $$("[data-pldoc]").forEach((x) => x.onclick = () => {
+    const i = r.items.find((y) => y.id === x.dataset.pldoc); if (!i) return;
+    const m = modal(`<h2>${esc(i.name)}</h2><p>${esc(i.what)}</p>${i.warn ? `<div class="pl-note">${hsv("warn")}<span>${esc(i.warn)}</span></div>` : ""}
+      ${i.default ? "" : '<p class="mut" style="font-size:12.5px">Spenta all\'inizio: accendila solo se ti serve.</p>'}
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="m-close">Chiudi</button></div>`);
+    $("#m-close", m).onclick = closeModal;
+  });
+  const go2 = async (url, body) => {
+    try { await runJob(api(url, body), (j) => { if (S.page === "pulitore") pulitorePage(j); }); }
+    catch (e) { toast("Errore: " + e.message); }
+    if (S.page === "pulitore") pulitorePage();
+  };
+  $("#pl-scan").onclick = () => go2("/api/cleaner/scan", {});
+  $("#pl-run").onclick = () => {
+    const risky = on.filter((i) => i.warn);
+    const doIt = () => go2("/api/cleaner/run", { ids: on.map((i) => i.id) });
+    if (!risky.length) return doIt();
+    const m = modal(`<h2>Prima di pulire</h2><p>Hai acceso anche queste voci:</p>
+      ${risky.map((i) => `<div class="pl-note">${hsv("warn")}<span><b>${esc(i.name)}</b>: ${esc(i.warn)}</span></div>`).join("")}
+      <div class="row" style="justify-content:flex-end;gap:10px"><button class="ghost" id="m-close">Annulla</button><button id="m-ok">Pulisci lo stesso</button></div>`);
+    $("#m-close", m).onclick = closeModal;
+    $("#m-ok", m).onclick = () => { closeModal(); doIt(); };
+  };
+}
 /* ------------------------------------------------------------------ BACKUPS */
 const BK_RP = '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>';
 const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
