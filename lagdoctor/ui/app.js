@@ -274,7 +274,7 @@ const HI = {
   tune: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 };
 const hsv = (k) => `<svg viewBox="0 0 24 24">${HI[k]}</svg>`;
-const ACT_IC = { gamemode: ["play", "#2ee59d"], backup: ["arch", "#00d4ff"], tweaks: ["tune", "#a78bfa"], analisi: ["rec", "#ff5c7a"], fixpc: ["wrench", "#ff8a5c"] };
+const ACT_IC = { gamemode: ["play", "#2ee59d"], backup: ["arch", "#00d4ff"], tweaks: ["tune", "#a78bfa"], analisi: ["rec", "#ff5c7a"], fixpc: ["wrench", "#ff8a5c"], pulitore: ["trash", "#38bdf8"] };
 function quando(t) {
   const d = new Date(t * 1000), now = new Date();
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -894,7 +894,90 @@ function undoDialog() {
 function soonPage(title, sub) {
   main().innerHTML = `<h1>${title}</h1><p class="sub">${sub}</p><div class="empty">In arrivo nei prossimi aggiornamenti.</div>`;
 }
-function pulitorePage() { soonPage("Pulitore", "Pulizia dei file inutili che occupano spazio sul disco."); }
+/* ------------------------------------------------------------------ PULITORE */
+const PL_IC = {
+  windows: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+  browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  giochi: '<path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-3.98 3.6L2 15.5A2.5 2.5 0 0 0 6.3 17.4L8.5 15h7l2.2 2.4a2.5 2.5 0 0 0 4.3-1.9l-.7-6.9A4 4 0 0 0 17.3 5z"/>',
+  extra: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  broom: '<path d="M20.5 3.5l-7 7"/><path d="M13.5 10.5c1.4 1.4 1.4 3.2.4 4.6L10 21l-7-7 5.9-3.9c1.4-1 3.2-1 4.6.4z"/><path d="M6.5 17.5l2-2M8.5 19.5l1.5-1.5M4.5 15.5l1.5-1.5"/>',
+};
+function bytesIt(b) {
+  if (b === null || b === undefined) return "";
+  if (b < 1024 * 1024) return b > 0 ? "meno di 1 MB" : "0 MB";
+  if (b < 1024 ** 3) return Math.round(b / 1024 ** 2) + " MB";
+  return (b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0).replace(".", ",") + " GB";
+}
+async function pulitorePage(job) {
+  let r;
+  try { r = await api("/api/cleaner"); } catch (e) { main().innerHTML = `<h1>Pulitore</h1><div class="empty">Errore: ${esc(e.message)}</div>`; return; }
+  if (S.page !== "pulitore") return;
+  const busy = job && job.status === "running", live = busy && job.live ? job.live.id : null;
+  const scan = r.scan && r.scan.items, last = r.last;
+  const on = r.items.filter((i) => i.on), sz = (i) => scan && scan[i.id] ? scan[i.id].bytes : null;
+  const total = on.reduce((a, i) => a + (sz(i) || 0), 0);
+  const d = r.disk, usedPct = d ? Math.round(d.used / d.total * 100) : 0;
+  const justDone = !scan && last && Date.now() / 1000 - last.time < 600;
+  let big, small;
+  if (busy) { big = job.kind === "cleaner" && job.messages.length && /^Pulisco/.test(job.messages[job.messages.length - 1]) ? "Pulizia in corso..." : "Analisi in corso..."; small = esc(job.messages[job.messages.length - 1] || ""); }
+  else if (scan) { big = `Puoi liberare <b>${bytesIt(total)}</b>`; small = `con le ${on.length} voci accese${on.some((i) => i.slow) ? " (piu' WinSxS, calcolato alla fine)" : ""}`; }
+  else if (justDone) { big = `Liberati <b>${bytesIt(last.freed)}</b>`; small = "Pulizia completata. Premi Analizza per ricontrollare."; }
+  else { big = "Quanto spazio puoi liberare?"; small = "Premi Analizza: LagDoctor calcola lo spazio di ogni voce, senza cancellare niente."; }
+  const rowHtml = (i) => {
+    const m = scan && scan[i.id], res = justDone && last.items && last.items[i.id];
+    let right = "";
+    if (live === i.id) right = '<span class="pl-spin"></span>';
+    else if (res) right = `<span class="pl-sz ok">${res.freed ? "-" + bytesIt(res.freed) : "fatto"}</span>`;
+    else if (i.slow) right = '<span class="pl-sz mut">lenta</span>';
+    else if (m && !m.found) right = '<span class="pl-sz mut">non presente</span>';
+    else if (m) right = `<span class="pl-sz ${m.bytes > 500 * 1024 ** 2 ? "big" : ""}">${bytesIt(m.bytes)}</span>`;
+    return `<div class="pl-row ${i.on ? "" : "off"}">
+      <label class="switch"><input type="checkbox" data-pl="${i.id}" ${i.on ? "checked" : ""} ${busy ? "disabled" : ""}><span></span></label>
+      <div class="grow pl-name" data-pldoc="${i.id}"><b>${esc(i.name)}${i.warn ? `<i class="pl-warn" title="Leggi l'avviso">${hsv("warn")}</i>` : ""}</b><small>${esc(res && res.note ? res.note : i.short)}</small></div>${right}</div>`;
+  };
+  main().innerHTML = `<h1>Pulitore</h1><p class="sub">Libera spazio sul disco togliendo i file che Windows e i programmi ricreano da soli. Documenti, foto, giochi e salvataggi non vengono mai toccati.</p>
+    <div class="pl-hero ${busy ? "busy" : justDone ? "done" : ""}">
+      <div class="pl-disk">${d ? `<div class="pl-dk"><span>${hsv("disk")}</span>Disco ${esc(d.drive)}</div>
+        <div class="pl-bar"><i style="width:${usedPct}%"></i></div>
+        <div class="pl-dn"><b>${bytesIt(d.free)}</b> liberi su ${bytesIt(d.total)}</div>` : ""}</div>
+      <div class="pl-sum"><div class="pl-big">${big}</div><div class="pl-small">${small}</div></div>
+      <div class="pl-btns">
+        <button class="ghost" id="pl-scan" ${busy ? "disabled" : ""}>${hsv("scan")}${scan ? "Analizza di nuovo" : "Analizza"}</button>
+        <button id="pl-run" ${busy || !on.length || (scan && !total && !on.some((i) => i.slow)) ? "disabled" : ""}><span class="ic">${icoSvg(PL_IC.broom)}</span>${scan && total ? "Pulisci " + bytesIt(total) : "Pulisci"}</button></div>
+    </div>
+    <div class="pl-groups">${[r.groups.slice(0, 1), r.groups.slice(1)].map((col) => `<div class="pl-col">${col.map((g) => `<div class="pl-group"><div class="gm-gh"><span class="ci" style="color:${g.color}">${icoSvg(PL_IC[g.id] || PL_IC.extra)}</span>${esc(g.name)}</div>
+      ${r.items.filter((i) => i.group === g.id).map(rowHtml).join("")}</div>`).join("")}</div>`).join("")}</div>
+    <p class="mut" style="font-size:12px;margin-top:22px">Le voci con ${hsv("warn").replace("<svg", '<svg class="pl-inl"')} sono spente all'inizio: clicca sul nome per leggere cosa succede prima di accenderle. I file in uso dai programmi aperti vengono saltati, niente viene chiuso a forza.</p>`;
+
+  $$("[data-pl]").forEach((x) => x.onchange = async () => {
+    try { await api("/api/cleaner/toggle", { id: x.dataset.pl, on: x.checked }); } catch (e) { toast("Errore: " + e.message); }
+    pulitorePage();
+  });
+  $$("[data-pldoc]").forEach((x) => x.onclick = () => {
+    const i = r.items.find((y) => y.id === x.dataset.pldoc); if (!i) return;
+    const m = modal(`<h2>${esc(i.name)}</h2><p>${esc(i.what)}</p>${i.warn ? `<div class="pl-note">${hsv("warn")}<span>${esc(i.warn)}</span></div>` : ""}
+      ${i.default ? "" : '<p class="mut" style="font-size:12.5px">Spenta all\'inizio: accendila solo se ti serve.</p>'}
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="m-close">Chiudi</button></div>`);
+    $("#m-close", m).onclick = closeModal;
+  });
+  const go2 = async (url, body) => {
+    try {
+      await runJob(api(url, body), (j) => { if (S.page === "pulitore") pulitorePage(j); });
+    } catch (e) { toast("Errore: " + e.message); }
+    if (S.page === "pulitore") pulitorePage();
+  };
+  $("#pl-scan").onclick = () => go2("/api/cleaner/scan", {});
+  $("#pl-run").onclick = () => {
+    const risky = on.filter((i) => i.warn);
+    const doIt = () => go2("/api/cleaner/run", { ids: on.map((i) => i.id) });
+    if (!risky.length) return doIt();
+    const m = modal(`<h2>Prima di pulire</h2><p>Hai acceso anche queste voci:</p>
+      ${risky.map((i) => `<div class="pl-note">${hsv("warn")}<span><b>${esc(i.name)}</b>: ${esc(i.warn)}</span></div>`).join("")}
+      <div class="row" style="justify-content:flex-end;gap:10px"><button class="ghost" id="m-close">Annulla</button><button id="m-ok">Pulisci lo stesso</button></div>`);
+    $("#m-close", m).onclick = closeModal;
+    $("#m-ok", m).onclick = () => { closeModal(); doIt(); };
+  };
+}
 
 /* ------------------------------------------------------------------ BACKUPS */
 const BK_RP = '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>';

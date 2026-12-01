@@ -23,6 +23,7 @@ from . import overlays
 from . import autostart
 from . import verifica
 from . import fixpc
+from . import cleaner
 from . import gamedetect, gameicons
 from . import backups, tweak_short, tweak_names
 from . import activity
@@ -706,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
             return catalog_json()
         if path == "/api/fixpc":
             return fixpc.catalog()
+        if path == "/api/cleaner":
+            return cleaner.catalog()
         if path == "/api/home":
             return home_json()
         if path == "/api/backups":
@@ -792,7 +795,7 @@ class Handler(BaseHTTPRequestHandler):
             STATE["boot_job"] = job.id
             return 200, job.as_dict()
         if path in ("/api/scan", "/api/apply", "/api/revert", "/api/restore_all", "/api/record", "/api/check",
-                    "/api/verifica", "/api/fixpc/run", "/api/backups/create"):
+                    "/api/verifica", "/api/fixpc/run", "/api/backups/create", "/api/cleaner/scan", "/api/cleaner/run"):
             if STATE["busy"] and JOBS.get(STATE["busy"]) and JOBS[STATE["busy"]].status == "running":
                 return 409, {"error": "C'e' gia' un'operazione in corso: aspetta che finisca."}
         if path == "/api/scan":
@@ -818,6 +821,25 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {"ok": True, "msg": msg}
             except Exception as e:
                 return 400, {"error": str(e)}
+        elif path == "/api/cleaner/toggle":
+            if b.get("id") not in cleaner.BY_ID:
+                return 400, {"error": "voce sconosciuta"}
+            cleaner.set_on(b["id"], b.get("on"))
+            return 200, {"ok": True}
+        elif path == "/api/cleaner/scan":
+            job = start_job("cleaner", lambda j: cleaner.scan(j))
+        elif path == "/api/cleaner/run":
+            ids = [i for i in b.get("ids", []) if i in cleaner.BY_ID]
+            if not ids:
+                return 400, {"error": "Accendi almeno una voce."}
+
+            def _clean(j):
+                r = cleaner.run(ids, j)
+                gb = (r.get("freed") or 0) / 2**30
+                activity.add("pulitore", "Pulitore: liberati «%s»" % (("%.1f GB" % gb).replace(".", ",") if gb >= 0.1
+                             else "%d MB" % ((r.get("freed") or 0) // 2**20)), "pulitore")
+                return r
+            job = start_job("cleaner", _clean)
         elif path == "/api/fixpc/run":
             fid = b.get("id", "")
             if fid not in fixpc.BY_ID:
@@ -933,7 +955,7 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"ok": True}
         else:
             return 404, {"error": "sconosciuto"}
-        if job.kind in ("scan", "apply", "revert", "restore_all", "record", "check", "fixpc", "backup"):
+        if job.kind in ("scan", "apply", "revert", "restore_all", "record", "check", "fixpc", "backup", "cleaner"):
             STATE["busy"] = job.id
         return 200, job.as_dict()
 
