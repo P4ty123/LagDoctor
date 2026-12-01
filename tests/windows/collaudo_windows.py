@@ -248,6 +248,15 @@ def f_attivita_batteria():
         T.run(["schtasks", "/Delete", "/TN", nome, "/F"])
 
 
+@prova("Pulitore: analisi e pulizia delle voci accese all'inizio, senza toccare i file da non toccare")
+def f_pulitore():
+    import subprocess as sp
+    r = sp.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "prova_pulitore.py"), "--sicure"],
+               capture_output=True, text=True, errors="replace", timeout=1200)
+    print("\n".join("   " + l for l in (r.stdout + r.stderr).strip().splitlines()[-25:]))
+    assert r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()[-1][:200]
+
+
 @prova("Game mode: manutenzione di Windows sospesa e rimessa com'era")
 def f_manutenzione():
     from lagdoctor import gamemode as G
@@ -432,7 +441,7 @@ def main():
     for t in sorted(T.for_vendor(None), key=lambda x: (T.CAT_ORDER.index(x.cat) if x.cat in T.CAT_ORDER else 99, x.id)):
         collauda_voce(t)
     sintassi_powershell()
-    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_manutenzione, f_autorestart, f_timer,
+    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_manutenzione, f_autorestart, f_timer,
               f_cpu, f_verifica, f_icone, f_giochi_aperti):
         f()
     fixpc_veri()  # per ultimo: toglie la console a questo processo, come nell'exe di LagDoctor

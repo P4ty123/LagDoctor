@@ -14,6 +14,9 @@ sys.path.insert(0, ROOT)
 from lagdoctor import cleaner as C  # noqa: E402
 
 OLD = time.time() - 30 * 86400
+# --sicure (collaudo normale): solo le voci accese all'inizio, niente Cestino, copie shadow, registri eventi...
+SICURE = "--sicure" in sys.argv
+ITEMS = [i for i in C.ITEMS if i["on"]] if SICURE else C.ITEMS
 FAIL = []
 
 
@@ -51,7 +54,7 @@ sh(r'reg add "HKCU\Software\Valve\Steam" /v SteamPath /t REG_SZ /d "C:\SteamProv
 
 # ------------------------------------------------------------------ file di prova in ogni cartella
 seeded = {}
-for item in C.ITEMS:
+for item in ITEMS:
     files = []
     for t in C._targets(item):
         p = C._env(t["path"]).replace("*", "prova")
@@ -65,13 +68,14 @@ for item in C.ITEMS:
             print("   (non riesco a creare il file di prova in %s: %s)" % (p, e))
     seeded[item["id"]] = files
 
-# Cestino: un file mandato nel Cestino
-cestino = touch(os.path.join(os.environ["USERPROFILE"], "per_cestino.txt"), size=200000)
-ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('%s', "
-   "'OnlyErrorDialogs', 'SendToRecycleBin')" % cestino)
-# copia shadow
-print("copia shadow:", sh("vssadmin create shadow /for=C:", 300)[1][-200:])
-ps("Set-Clipboard -Value 'prova appunti'")
+if not SICURE:
+  # Cestino: un file mandato nel Cestino
+  cestino = touch(os.path.join(os.environ["USERPROFILE"], "per_cestino.txt"), size=200000)
+  ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('%s', "
+     "'OnlyErrorDialogs', 'SendToRecycleBin')" % cestino)
+  # copia shadow
+  print("copia shadow:", sh("vssadmin create shadow /for=C:", 300)[1][-200:])
+  ps("Set-Clipboard -Value 'prova appunti'")
 
 # file da NON toccare
 fuori = touch(r"C:\ProvaFuori\importante.txt", size=1000)
@@ -86,7 +90,7 @@ sentinels = [
 
 # ------------------------------------------------------------------ analisi
 d = C.load()
-d["on"] = {i["id"]: True for i in C.ITEMS}
+d["on"] = {i["id"]: i in ITEMS for i in C.ITEMS}
 d["drives"] = [x["drive"] for x in C.drives()]
 C.save(d)
 print("dischi:", d["drives"])
@@ -95,7 +99,7 @@ print("servizi prima:", svcs)
 t0 = time.time()
 sc = C.scan()
 print("\nANALISI (%.0f s)" % (time.time() - t0))
-for i in C.ITEMS:
+for i in ITEMS:
     m = sc["items"][i["id"]]
     print("  %-14s %-8s %s" % (i["id"], "trovata" if m.get("found") else "assente",
                                "privacy" if m.get("nospace") else ("%.1f MB" % (m["bytes"] / 2**20) if m["bytes"] is not None else "-")),
@@ -108,13 +112,13 @@ for i in C.ITEMS:
 # ------------------------------------------------------------------ pulizia di tutto
 t0 = time.time()
 try:
-    res = C.run([i["id"] for i in C.ITEMS])
+    res = C.run([i["id"] for i in ITEMS])
 except Exception:
     traceback.print_exc()
     FAIL.append("pulizia: eccezione")
     res = {"items": {}, "freed": 0}
 print("\nPULIZIA (%.0f s), liberati %.1f MB" % (time.time() - t0, (res.get("freed") or 0) / 2**20))
-for i in C.ITEMS:
+for i in ITEMS:
     r = res["items"].get(i["id"], {})
     left = [f for f in seeded.get(i["id"], []) if os.path.exists(f)]
     print("  %-14s liberati %8.1f MB  file %5s  saltati %3s  %s%s" % (
@@ -136,12 +140,13 @@ print("servizi dopo:", after)
 for n in svcs:
     if svcs[n] == "RUNNING" and after[n] != "RUNNING":
         FAIL.append("servizio %s non riavviato" % n)
-code, out = sh("vssadmin list shadows /for=C:")
-print("copie shadow dopo:", "nessuna" if "No items" in out or "Nessun" in out else out[-200:])
-b, n = C._recycle_size("C:")
-print("Cestino dopo: %d file" % n)
-if n:
-    FAIL.append("Cestino non svuotato")
+if not SICURE:
+    code, out = sh("vssadmin list shadows /for=C:")
+    print("copie shadow dopo:", "nessuna" if "No items" in out or "Nessun" in out else out[-200:])
+    b, n = C._recycle_size("C:")
+    print("Cestino dopo: %d file" % n)
+    if n:
+        FAIL.append("Cestino non svuotato")
 
 print("\n" + ("PROVA RIUSCITA" if not FAIL else "PROBLEMI:\n  " + "\n  ".join(FAIL)))
 sys.exit(1 if FAIL else 0)
