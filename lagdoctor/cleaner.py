@@ -116,7 +116,8 @@ def _steam_base():
 GROUPS = [
     ("windows", "Windows", "#38bdf8"),
     ("browser", "Browser", "#f97316"),
-    ("giochi", "Giochi e programmi", "#a78bfa"),
+    ("giochi", "Giochi e app", "#a78bfa"),
+    ("personali", "Personali e privacy", "#2ee59d"),
     ("extra", "Pulizie profonde", "#ffb547"),
 ]
 
@@ -175,16 +176,59 @@ ITEMS = [
          short="Immagini salvate dalle connessioni a Desktop remoto.",
          what="Desktop remoto salva pezzi di schermo per andare piu' veloce. Vengono ricreati alla prossima connessione.",
          t=[T(r"%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache")]),
-    dict(g="windows", id="recycle", name="Cestino", on=False, special="recycle",
+    dict(g="personali", id="recycle", name="Cestino", on=False, special="recycle",
          short="Svuota il Cestino di tutti i dischi.",
          what="I file nel Cestino occupano ancora spazio finche' non lo svuoti.",
          warn="Controlla prima che nel Cestino non ci sia niente che ti serve: dopo non si recupera."),
-    dict(g="windows", id="dumps", name="File dei crash (dump)", on=False,
+    dict(g="extra", id="dumps", name="File dei crash (dump)", on=False,
          short="Le copie della memoria salvate quando Windows o un programma va in crash.",
          what="MEMORY.DMP, Minidump e CrashDumps: possono occupare diversi GB.",
          warn="Servono a capire perche' il PC o un gioco va in crash: tienili se stai cercando la causa di un crash.",
          t=[T(r"%WINDIR%", ("MEMORY.DMP",), rec=False), T(r"%WINDIR%\Minidump", ("*.dmp",)),
             T(r"%LOCALAPPDATA%\CrashDumps", ("*.dmp",))], admin=True),
+    dict(g="windows", id="sidebar", name="Cache dei gadget di Windows", on=True,
+         short="Cache dei vecchi gadget del desktop (Windows 7).",
+         what="Sui PC aggiornati da Windows 7 puo' essere rimasta la cache dei gadget del desktop. Non serve piu'.",
+         t=[T(r"%LOCALAPPDATA%\Microsoft\Windows Sidebar\Cache")]),
+    dict(g="personali", id="downloads", name="Cartella Download", on=False,
+         short="Tutti i file nella tua cartella Download.",
+         what="Cancella tutto quello che hai scaricato: installer, documenti, archivi, immagini.",
+         warn="Sono file tuoi: dopo non si recuperano. Accendila solo se hai controllato che non ti serve niente.",
+         t=[T(r"%USERPROFILE%\Downloads")]),
+    dict(g="extra", id="iconcache", name="Cache delle icone", on=False, special="icons",
+         short="Le icone salvate da Windows: vengono ricostruite.",
+         what="Utile se alcune icone sono sbagliate o bianche. Windows le ricrea alla prossima apertura delle cartelle.",
+         warn="Per qualche secondo le icone del desktop e della barra possono sparire e ricaricarsi.",
+         t=[T(r"%LOCALAPPDATA%", ("IconCache.db",), rec=False),
+            T(r"%LOCALAPPDATA%\Microsoft\Windows\Explorer", ("iconcache_*.db",), rec=False)]),
+    dict(g="extra", id="fontcache", name="Cache dei caratteri", on=False, admin=True, special="fonts",
+         short="L'elenco dei caratteri salvato da Windows: viene ricostruito.",
+         what="Utile se alcuni caratteri si vedono male o con simboli strani. Il servizio della cache viene fermato e "
+              "riavviato.",
+         warn="I programmi aperti possono mostrare i caratteri sbagliati finche' non li riapri (meglio riavviare il PC).",
+         t=[T(r"%WINDIR%\ServiceProfiles\LocalService\AppData\Local\FontCache", ("*.dat",), rec=False),
+            T(r"%WINDIR%\System32", ("FNTCACHE.DAT",), rec=False)]),
+    dict(g="personali", id="muicache", name="Elenco dei programmi aperti (MUICache)", on=False, special="mui",
+         short="Il registro dove Windows ricorda i nomi dei programmi avviati.",
+         what="Windows ricorda nome e percorso di ogni programma che hai aperto. Non occupa spazio: e' solo privacy.",
+         warn="Windows ricostruisce l'elenco da solo: non libera spazio."),
+    dict(g="personali", id="clipboard", name="Appunti", on=False, special="clip",
+         short="Quello che hai copiato (testo, immagini, file).",
+         what="Svuota gli appunti e la loro cronologia (Win+V).",
+         warn="Perdi quello che avevi copiato e non hai ancora incollato."),
+    dict(g="extra", id="defender", name="File secondari di Windows Defender", on=False, admin=True,
+         short="Cronologia delle scansioni e file di supporto di Defender.",
+         what="Defender conserva la cronologia delle scansioni e file di supporto. La protezione e le definizioni dei "
+              "virus non vengono toccate. Alcuni file sono protetti da Defender stesso e vengono saltati.",
+         warn="Si perde la cronologia delle scansioni e delle minacce trovate in passato.",
+         t=[T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Network Inspection System\Support", ("*.log",)),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\History\CacheManager"),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\History\ReportLatency\Latency"),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\History\Service", ("*.log",)),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\MetaStore"),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Support"),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\History\Results\Quick"),
+            T(r"%PROGRAMDATA%\Microsoft\Windows Defender\Scans\History\Results\Resource")]),
 
     # ------------------------------------------------------------------ browser
     dict(g="browser", id="br_chromium", name="Cache di Chrome, Edge, Brave, Vivaldi e Opera", on=True,
@@ -257,6 +301,30 @@ ITEMS = [
               "centinaio di MB).",
          warn="Si perde la storia di errori e crash: serve per capire problemi come un gioco che si chiude da solo.",
          t=[T(r"%WINDIR%\System32\winevt\Logs", ("*.evtx",), rec=False)]),
+    dict(g="extra", id="logs_all", name="Tutti i log di Windows (anche recenti)", on=False, admin=True,
+         short="Svuota del tutto le cartelle dei log di Windows, compresi DISM, Windows Update e catroot2.",
+         what="Come 'Log di Windows vecchi', ma senza il limite di 7 giorni e anche nelle cartelle Logs, DISM e nei log "
+              "di catroot2. I file in uso vengono saltati.",
+         warn="Fix PC non potra' piu' leggere i risultati di SFC e DISM gia' fatti, e si perdono le informazioni per "
+              "capire un problema di Windows Update.",
+         t=[T(r"%WINDIR%\Logs"), T(r"%WINDIR%\DISM", ("*.log",)), T(r"%WINDIR%\Panther", ("*.log", "*.etl", "*.txt")),
+            T(r"%WINDIR%\System32\catroot2", ("*.log", "*.chk", "*.jrs", "*.txt"), rec=False),
+            T(r"%WINDIR%\System32\LogFiles\WMI", ("*.etl", "*.log")), T(r"%WINDIR%\System32\LogFiles\Scm"),
+            T(r"%WINDIR%", ("*.log",), rec=False), T(r"%PROGRAMDATA%\USOShared\Logs"),
+            T(r"%WINDIR%\System32\SleepStudy", ("*.etl",))]),
+    dict(g="extra", id="installer", name="Cache dell'installer di Windows", on=False, admin=True,
+         short="Copie dei pacchetti di installazione (Windows\\Installer\\$PatchCache$).",
+         what="Windows tiene una copia dei file dei programmi installati con Windows Installer, per ripararli o "
+              "aggiornarli senza il disco di installazione.",
+         warn="Alcuni programmi (es. Office, Visual Studio) potrebbero chiedere il file di installazione originale per "
+              "ripararsi, aggiornarsi o disinstallarsi.",
+         t=[T(r"%WINDIR%\Installer\$PatchCache$\Managed")]),
+    dict(g="extra", id="shadow", name="Copie shadow e punti di ripristino", on=False, admin=True, special="shadow",
+         short="Tutte le copie shadow dei dischi scelti, compresi i punti di ripristino.",
+         what="Le copie shadow servono ai punti di ripristino e alle 'Versioni precedenti' dei file. Possono occupare "
+              "decine di GB.",
+         warn="Si cancellano TUTTI i punti di ripristino, compresi i backup di LagDoctor: non potrai piu' riportare "
+              "Windows a com'era prima delle modifiche."),
 ]
 BY_ID = {i["id"]: i for i in ITEMS}
 
@@ -277,6 +345,8 @@ def _safe_root(d, item):
     if "%" in n or not os.path.isabs(n):
         return False  # variabile d'ambiente non espansa
     depth = len([x for x in re.split(r"[\\/]+", n) if x])
+    if item.get("id") == "downloads" and n == os.path.normcase(_env(r"%USERPROFILE%\Downloads")).rstrip("\\/"):
+        return True  # la cartella Download si svuota solo con la sua voce (spenta all'inizio, con avviso)
     if n in _never():
         # Windows: solo file precisi (MEMORY.DMP, non ricorsivo)
         return all(p != "*" for t in (item.get("t") or []) for p in t["pats"]) and depth >= 1
@@ -293,9 +363,19 @@ def _is_link(entry):
         return True
 
 
+DRIVES = None  # dischi scelti (es. ["C:", "D:"]); None = tutti
+
+
+def _drive_ok(path):
+    if DRIVES is None:
+        return True
+    dr = os.path.splitdrive(path)[0].upper()
+    return not dr or dr in DRIVES
+
+
 def _roots(t):
     p = _env(t["path"])
-    return [d for d in (glob.glob(p) if any(c in p for c in "*?") else [p]) if os.path.isdir(d)]
+    return [d for d in (glob.glob(p) if any(c in p for c in "*?") else [p]) if os.path.isdir(d) and _drive_ok(d)]
 
 
 def _walk(t, now):
@@ -387,7 +467,16 @@ def _run(args, timeout=600):
 
 
 # ---------------------------------------------------------------------------------------------- dimensioni
-def _recycle_size():
+NOSPACE = ("mui", "clip")  # voci che non liberano spazio (solo privacy)
+
+
+def _sel_drives():
+    if DRIVES is not None:
+        return list(DRIVES)
+    return [d["drive"] for d in drives()]
+
+
+def _recycle_size(drive=None):
     try:
         import ctypes
 
@@ -395,29 +484,51 @@ def _recycle_size():
             _fields_ = [("cbSize", ctypes.c_ulong), ("i64Size", ctypes.c_longlong), ("i64NumItems", ctypes.c_longlong)]
         q = Q()
         q.cbSize = ctypes.sizeof(Q)
-        if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(q)) == 0:
+        if ctypes.windll.shell32.SHQueryRecycleBinW(drive + "\\" if drive else None, ctypes.byref(q)) == 0:
             return q.i64Size, q.i64NumItems
     except Exception:
         pass
     return 0, 0
 
 
+def _shadow_usage():
+    """{"C:": byte usati dalle copie shadow}"""
+    code, out = _ps("Get-CimInstance Win32_ShadowStorage -ErrorAction SilentlyContinue | ForEach-Object { "
+                    "$id = $_.Volume.DeviceID; $v = Get-CimInstance Win32_Volume | Where-Object { $_.DeviceID -eq $id }; "
+                    "'' + $v.DriveLetter + '|' + $_.UsedSpace }", 120)
+    res = {}
+    for l in out.splitlines():
+        m = re.match(r"\s*([A-Za-z]:)\|(\d+)", l)
+        if m:
+            res[m.group(1).upper()] = res.get(m.group(1).upper(), 0) + int(m.group(2))
+    return res
+
+
 def measure(item, now=None):
-    """{"bytes", "files", "found"}: quanto si libera con questa voce."""
+    """{"bytes", "files", "found"}: quanto si libera con questa voce (bytes None = non calcolabile)."""
     now = now or time.time()
     s = item.get("special")
     if s == "recycle":
-        b, n = _recycle_size()
+        b = n = 0
+        for d in _sel_drives():
+            x, y = _recycle_size(d)
+            b, n = b + x, n + y
         return {"bytes": b, "files": n, "found": True}
     if s == "winsxs":
-        return {"bytes": None, "files": 0, "found": True}
+        return {"bytes": None, "files": 0, "found": _drive_ok(_env("%SYSTEMDRIVE%") + "\\")}
+    if s in NOSPACE:
+        return {"bytes": None, "files": 0, "found": True, "nospace": True}
+    if s == "shadow":
+        use = _shadow_usage()
+        b = sum(v for k, v in use.items() if k in _sel_drives())
+        return {"bytes": b, "files": 0, "found": b > 0}
     total = files = 0
     tg = _targets(item)
     for t in tg:
         for _, size in _walk(t, now):
             total += size
             files += 1
-    return {"bytes": total, "files": files, "found": any(_roots(t) for t in tg) or s == "recycle"}
+    return {"bytes": total, "files": files, "found": any(_roots(t) for t in tg)}
 
 
 # ---------------------------------------------------------------------------------------------- pulizia
@@ -446,42 +557,46 @@ def _svc(action, name):
     return _run(["sc", action, name], 60)[0] == 0
 
 
+def _res(freed=0, files=0, locked=0, note=""):
+    return {"freed": freed, "files": files, "locked": locked, "note": note}
+
+
 def clean(item):
     """Pulisce una voce. {"freed", "files", "locked", "note"}"""
     now = time.time()
     s = item.get("special")
-    note = ""
     run = _running(item.get("procs"))
     if s == "steam_dl" and _running(["steam.exe"]):
-        return {"freed": 0, "files": 0, "locked": 0, "note": "saltata: Steam e' aperto (potrebbe star scaricando)"}
+        return _res(note="saltata: Steam e' aperto (potrebbe star scaricando)")
     if s == "recycle":
-        b, n = _recycle_size()
-        try:
-            import ctypes
-            ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)  # niente conferma, avanzamento ne' suono
-        except Exception as e:
-            return {"freed": 0, "files": 0, "locked": 0, "note": "non riuscita: %s" % e}
-        b2, _ = _recycle_size()
-        return {"freed": max(0, b - b2), "files": n, "locked": 0, "note": ""}
+        import ctypes
+        freed = n = 0
+        for d in _sel_drives():
+            b, k = _recycle_size(d)
+            if not k:
+                continue
+            ctypes.windll.shell32.SHEmptyRecycleBinW(None, d + "\\", 0x7)  # niente conferma, avanzamento ne' suono
+            b2, _ = _recycle_size(d)
+            freed, n = freed + max(0, b - b2), n + k
+        return _res(freed, n)
     if s == "winsxs":
         before = _free()
         code, out = _run(["dism", "/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"], 3600)
-        return {"freed": max(0, _free() - before), "files": 0, "locked": 0,
-                "note": "" if code == 0 else "DISM ha risposto con il codice %d" % code}
+        return _res(max(0, _free() - before), note="" if code == 0 else "DISM ha risposto con il codice %d" % code)
     if s == "eventlogs":
         before = measure(item, now)["bytes"] or 0
         _ps("wevtutil el | ForEach-Object { wevtutil cl \"$_\" 2>$null }", 300)
         after = measure(item, now)["bytes"] or 0
-        return {"freed": max(0, before - after), "files": 0, "locked": 0, "note": ""}
+        return _res(max(0, before - after))
     if s == "winold":
         if not os.path.isdir(_env(r"%SYSTEMDRIVE%\Windows.old")):
-            return {"freed": 0, "files": 0, "locked": 0, "note": "niente da togliere"}
+            return _res(note="niente da togliere")
         before = _free()
         key = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\Previous Installations"
         _run(["reg", "add", key, "/v", "StateFlags0077", "/t", "REG_DWORD", "/d", "2", "/f"], 30)
         _run(["cleanmgr", "/sagerun:77"], 3600)
         _run(["reg", "delete", key, "/v", "StateFlags0077", "/f"], 30)
-        return {"freed": max(0, _free() - before), "files": 0, "locked": 0, "note": ""}
+        return _res(max(0, _free() - before))
     if s == "wu":
         stopped = [n for n in ("wuauserv", "bits") if _svc("stop", n)]
         time.sleep(2)
@@ -490,24 +605,67 @@ def clean(item):
         finally:
             for n in stopped:
                 _svc("start", n)
-        return {"freed": freed, "files": done, "locked": locked, "note": ""}
+        return _res(freed, done, locked)
     if s == "do":
         before = measure(item, now)["bytes"] or 0
         _ps("Delete-DeliveryOptimizationCache -Force -ErrorAction SilentlyContinue", 300)
         freed, done, locked = _delete_files(item, now)  # quello che resta (versioni vecchie di Windows)
         after = measure(item, now)["bytes"] or 0
-        return {"freed": max(freed, before - after), "files": done, "locked": 0, "note": ""}
+        return _res(max(freed, before - after), done)
+    if s == "fonts":
+        stopped = [n for n in ("FontCache", "FontCache3.0.0.0") if _svc("stop", n)]
+        time.sleep(2)
+        try:
+            freed, done, locked = _delete_files(item, now)
+        finally:
+            for n in stopped:
+                _svc("start", n)
+        return _res(freed, done, locked, "riavvia il PC per ricostruire del tutto la cache" if done else "")
+    if s == "icons":
+        freed, done, locked = _delete_files(item, now)
+        _run([_env(r"%WINDIR%\System32\ie4uinit.exe"), "-show"], 60)
+        return _res(freed, done, locked, "alcune icone verranno ricostruite al prossimo riavvio" if locked else "")
+    if s == "mui":
+        n = 0
+        for k in (r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+                  r"HKCU\Software\Microsoft\Windows\ShellNoRoam\MUICache"):
+            n += _run(["reg", "delete", k, "/f"], 30)[0] == 0
+        return _res(note="elenco svuotato" if n else "gia' vuoto")
+    if s == "clip":
+        code, out = _ps("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear(); "
+                        "try { $null = [Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, "
+                        "ContentType=WindowsRuntime]; [Windows.ApplicationModel.DataTransfer.Clipboard]::ClearHistory() "
+                        "| Out-Null } catch {}; 'OK'", 60)
+        return _res(note="appunti svuotati" if "OK" in out else "non riuscita")
+    if s == "shadow":
+        before = _shadow_usage()
+        bad = []
+        for d in _sel_drives():
+            if before.get(d) is None:
+                continue
+            code, out = _run(["vssadmin", "delete", "shadows", "/for=" + d, "/all", "/quiet"], 600)
+            if code != 0 and "no items" not in out.lower() and "nessun" not in out.lower():
+                bad.append(d)
+        after = _shadow_usage()
+        freed = sum(max(0, v - after.get(k, 0)) for k, v in before.items() if k in _sel_drives())
+        try:
+            from . import backups
+            backups.forget_cache()
+        except Exception:
+            pass
+        return _res(freed, note=("non riuscita su " + ", ".join(bad)) if bad else "")
     freed, done, locked = _delete_files(item, now)
+    note = ""
     if locked and run:
         note = "%s aperto: %d file in uso saltati (chiudilo per pulire tutto)" % (", ".join(run), locked)
     elif locked:
         note = "%d file in uso saltati" % locked
-    return {"freed": freed, "files": done, "locked": locked, "note": note}
+    return _res(freed, done, locked, note)
 
 
 def _free():
     try:
-        return psutil.disk_usage(_env(r"%SYSTEMDRIVE%\\")).free
+        return psutil.disk_usage(_env("%SYSTEMDRIVE%") + "\\").free
     except Exception:
         return 0
 
@@ -543,57 +701,105 @@ def set_on(iid, value):
     save(d)
 
 
-def disk():
+def drives():
+    """Dischi fissi del PC: [{"drive": "C:", "total", "used", "free", "system"}]"""
+    sysd = (_env("%SYSTEMDRIVE%") or "C:").upper()
+    out, seen = [], set()
     try:
-        u = psutil.disk_usage(_env(r"%SYSTEMDRIVE%\\"))
-        return {"drive": _env("%SYSTEMDRIVE%"), "total": u.total, "used": u.used, "free": u.free}
+        parts = psutil.disk_partitions(all=False)
     except Exception:
-        return None
+        parts = []
+    for p in parts:
+        dr = os.path.splitdrive(p.mountpoint)[0].upper()
+        if not dr or dr in seen or "cdrom" in (p.opts or "") or not p.fstype or "removable" in (p.opts or ""):
+            continue
+        try:
+            u = psutil.disk_usage(p.mountpoint)
+        except Exception:
+            continue
+        seen.add(dr)
+        out.append({"drive": dr, "total": u.total, "used": u.used, "free": u.free, "system": dr == sysd})
+    out.sort(key=lambda d: (not d["system"], d["drive"]))
+    return out
+
+
+def chosen(d=None, all_drives=None):
+    """Dischi scelti dall'utente (di base quello di Windows)."""
+    d = d if d is not None else load()
+    all_drives = all_drives if all_drives is not None else drives()
+    have = [x["drive"] for x in all_drives]
+    sel = [x for x in (d.get("drives") or []) if x in have]
+    return sel or [x["drive"] for x in all_drives if x["system"]][:1] or have[:1]
+
+
+def set_drives(lst):
+    d = load()
+    d["drives"] = [str(x).upper() for x in lst if re.fullmatch(r"[A-Za-z]:", str(x))]
+    d.pop("scan", None)  # le dimensioni cambiano con i dischi
+    save(d)
 
 
 def catalog():
     d = load()
     on = enabled(d)
+    dl = drives()
+    sel = chosen(d, dl)
+    for x in dl:
+        x["on"] = x["drive"] in sel
     return {"groups": [{"id": g, "name": n, "color": c} for g, n, c in GROUPS],
             "items": [{"id": i["id"], "group": i["g"], "name": i["name"], "short": i["short"], "what": i["what"],
                        "warn": i.get("warn", ""), "default": i["on"], "on": on[i["id"]], "admin": bool(i.get("admin")),
                        "slow": i.get("special") == "winsxs"} for i in ITEMS],
-            "scan": d.get("scan"), "last": d.get("last"), "disk": disk()}
+            "scan": d.get("scan"), "last": d.get("last"), "drives": dl}
+
+
+def _with_drives(fn):
+    global DRIVES
+    DRIVES = chosen() or None
+    try:
+        return fn()
+    finally:
+        DRIVES = None
 
 
 def scan(job=None):
-    now = time.time()
-    res = {}
-    for i in ITEMS:
-        if job:
-            job.msg("Calcolo: " + i["name"])
-        try:
-            res[i["id"]] = measure(i, now)
-        except Exception as e:
-            res[i["id"]] = {"bytes": 0, "files": 0, "found": False, "error": str(e)}
-    d = load()
-    d["scan"] = {"time": now, "items": res}
-    save(d)
-    return d["scan"]
+    def go():
+        now = time.time()
+        res = {}
+        for i in ITEMS:
+            if job:
+                job.msg("Calcolo: " + i["name"])
+                job.live = {"id": i["id"]}
+            try:
+                res[i["id"]] = measure(i, now)
+            except Exception as e:
+                res[i["id"]] = {"bytes": 0, "files": 0, "found": False, "error": str(e)}
+        d = load()
+        d["scan"] = {"time": now, "items": res, "drives": list(DRIVES or [])}
+        save(d)
+        return d["scan"]
+    return _with_drives(go)
 
 
 def run(ids, job=None):
-    out, total = {}, 0
-    for iid in ids:
-        item = BY_ID.get(iid)
-        if not item:
-            continue
-        if job:
-            job.msg("Pulisco: " + item["name"])
-            job.live = {"id": iid}
-        try:
-            r = clean(item)
-        except Exception as e:
-            r = {"freed": 0, "files": 0, "locked": 0, "note": "errore: %s" % e}
-        out[iid] = r
-        total += r["freed"] or 0
-    d = load()
-    d["last"] = {"time": time.time(), "freed": total, "items": out}
-    d.pop("scan", None)  # le dimensioni sono cambiate: si rianalizza
-    save(d)
-    return d["last"]
+    def go():
+        out, total = {}, 0
+        for iid in ids:
+            item = BY_ID.get(iid)
+            if not item:
+                continue
+            if job:
+                job.msg("Pulisco: " + item["name"])
+                job.live = {"id": iid}
+            try:
+                r = clean(item)
+            except Exception as e:
+                r = _res(note="errore: %s" % e)
+            out[iid] = r
+            total += r["freed"] or 0
+        d = load()
+        d["last"] = {"time": time.time(), "freed": total, "items": out}
+        d.pop("scan", None)  # le dimensioni sono cambiate: si rianalizza
+        save(d)
+        return d["last"]
+    return _with_drives(go)

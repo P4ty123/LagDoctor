@@ -826,6 +826,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"error": "voce sconosciuta"}
             cleaner.set_on(b["id"], b.get("on"))
             return 200, {"ok": True}
+        elif path == "/api/cleaner/drives":
+            cleaner.set_drives(b.get("drives") or [])
+            return 200, {"ok": True}
         elif path == "/api/cleaner/scan":
             job = start_job("cleaner", lambda j: cleaner.scan(j))
         elif path == "/api/cleaner/run":
