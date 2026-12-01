@@ -1,3 +1,18 @@
+## LagDoctor 5.25.37
+
+- Nuovo Pulitore (scheda Pulitore): libera spazio togliendo i file che Windows e i programmi ricreano da soli.
+  Scegli i dischi, premi Analizza per vedere quanto spazio libera ogni voce, poi Pulisci. 33 voci in 5 categorie:
+  Windows (temporanei, Windows Update, Ottimizzazione recapito, miniature, segnalazioni errori, log vecchi...),
+  Browser (cache di Chrome, Edge, Brave, Vivaldi, Opera/GX, Firefox, Waterfox, LibreWolf; cronologia e cookie),
+  Giochi e app (Steam, Epic, Discord, file di installazione dei driver, cache degli shader), Personali e privacy
+  (Cestino, Download, appunti, MUICache) e Pulizie profonde (WinSxS, Windows.old, registri eventi, tutti i log,
+  cache dell'installer, copie shadow, icone, caratteri, Defender, file dei crash).
+- Le voci che possono dare fastidio sono spente all'inizio, con un avviso che viene ripetuto prima di pulire.
+- Prudente: cancella solo file dentro cartelle precise, non segue i collegamenti, salta i file in uso senza chiudere
+  programmi, toglie temporanei e log solo se vecchi, non tocca documenti, foto, giochi e salvataggi.
+- Provato su Windows vero (collaudo): tutte le voci analizzate e pulite, file da non toccare intatti, servizi
+  rimessi com'erano.
+
 ## LagDoctor 5.25.36
 
 - Game mode: nuova spunta "Avvia con Windows" nella sua pagina, separata dall'avvio di LagDoctor. Accesa: la game
