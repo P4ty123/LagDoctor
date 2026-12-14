@@ -2,7 +2,11 @@
 
 Ogni nuova versione viene pubblicata come "Release" sul repository GitHub (vedi GITHUB_REPO), con allegati:
   - LagDoctor-Setup-<versione>.exe   l'installatore
-  - SHA256SUMS.txt                   l'impronta dell'installatore (per controllare che il file sia integro)
+  - LagDoctor-Setup.exe              copia identica con nome stabile, per il link di download diretto del sito
+                                     (https://github.com/<repo>/releases/latest/download/LagDoctor-Setup.exe)
+  - SHA256SUMS.txt                   l'impronta dei due file (uguale, per controllare che il file sia integro)
+
+L'aggiornamento automatico usa il file con la versione nel nome; LagDoctor-Setup.exe solo se manca.
 
 Il programma chiede a GitHub qual e' l'ultima versione, la confronta con la propria, scarica l'installatore,
 controlla l'impronta e lo avvia in modalita' silenziosa. L'installatore sostituisce solo i file del programma: i dati
@@ -35,6 +39,16 @@ def _get(url, timeout=15):
         return r.read()
 
 
+def pick_setup(names):
+    """Nome dell'installatore da scaricare: quello con la versione nel nome (LagDoctor-Setup-<versione>.exe);
+    la copia con nome stabile LagDoctor-Setup.exe solo come ripiego."""
+    names = list(names)
+    versioned = [n for n in names if re.match(r"LagDoctor-Setup-\d[\w.\-]*\.exe$", n, re.I)]
+    if versioned:
+        return versioned[0]
+    return next((n for n in names if n.lower() == "lagdoctor-setup.exe"), None)
+
+
 def check(force=False):
     """Restituisce dict: current, latest, available, notes, url, setup (url), sums (url), error."""
     if not force and _CACHE["data"] and time.time() - _CACHE["t"] < 600:
@@ -45,7 +59,7 @@ def check(force=False):
         rel = json.loads(_get(API))
         latest = (rel.get("tag_name") or "").lstrip("vV")
         assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-        setup_name = next((n for n in assets if re.match(r"LagDoctor-Setup.*\.exe$", n, re.I)), None)
+        setup_name = pick_setup(assets)
         setup = assets.get(setup_name)
         out.update(latest=latest, notes=(rel.get("body") or "")[:4000], setup=setup, setup_name=setup_name,
                    sums=assets.get("SHA256SUMS.txt"),
