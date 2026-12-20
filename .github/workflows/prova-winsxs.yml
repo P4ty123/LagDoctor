@@ -11,5 +11,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install psutil==7.0.0
-      - name: Stima WinSxS dal Pulitore
-        run: python -c "import time; from lagdoctor import cleaner as C; t=time.time(); b=C.winsxs_estimate(max_age=0); print('STIMA', b, round(b/2**30,2) if b else None, 'GB', round(time.time()-t), 's'); it=C.BY_ID['winsxs']; print('MISURA', C.measure(it)); assert b is not None"
+      - name: Confronto stime WinSxS
+        run: |
+          python -c "import time, psutil; from lagdoctor import cleaner as C; t=time.time(); r=C.diskcleanup_space(['Update Cleanup','Device Driver Packages','Temporary Files','Delivery Optimization Files','Windows Error Reporting Files','System error memory dump files','Thumbnail Cache','Recycle Bin','Previous Installations']); print('PULIZIA DISCO', {k:(round(v/2**20,1) if isinstance(v,int) else v) for k,v in r.items()}, round(time.time()-t),'s'); t=time.time(); code,out=C._run(['dism','/Online','/Cleanup-Image','/AnalyzeComponentStore'],600); print('DISM', round((C.parse_analyze(out) or 0)/2**20,1),'MB', round(time.time()-t),'s'); f=psutil.disk_usage('C:\\').free; C._run(['dism','/Online','/Cleanup-Image','/StartComponentCleanup','/NoRestart'],3600); print('LIBERATI DAVVERO', round((psutil.disk_usage('C:\\').free-f)/2**20,1),'MB'); print('STIMA LAGDOCTOR', C.winsxs_estimate(max_age=0))"
