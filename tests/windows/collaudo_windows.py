@@ -257,6 +257,15 @@ def f_pulitore():
     assert r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()[-1][:200]
 
 
+@prova("Pulitore: stima dello spazio di WinSxS con DISM")
+def f_pulitore_winsxs():
+    from lagdoctor import cleaner as C
+    t0 = time.time()
+    b = C.winsxs_estimate(max_age=0)
+    assert b is not None, "uscita di DISM non letta"
+    return True, "%.2f GB recuperabili (%.0f s)" % (b / 2**30, time.time() - t0)
+
+
 @prova("Game mode: manutenzione di Windows sospesa e rimessa com'era")
 def f_manutenzione():
     from lagdoctor import gamemode as G
@@ -441,7 +450,7 @@ def main():
     for t in sorted(T.for_vendor(None), key=lambda x: (T.CAT_ORDER.index(x.cat) if x.cat in T.CAT_ORDER else 99, x.id)):
         collauda_voce(t)
     sintassi_powershell()
-    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_manutenzione, f_autorestart, f_timer,
+    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_pulitore_winsxs, f_manutenzione, f_autorestart, f_timer,
               f_cpu, f_verifica, f_icone, f_giochi_aperti):
         f()
     fixpc_veri()  # per ultimo: toglie la console a questo processo, come nell'exe di LagDoctor

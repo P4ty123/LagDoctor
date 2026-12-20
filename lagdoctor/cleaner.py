@@ -515,7 +515,9 @@ def measure(item, now=None):
             b, n = b + x, n + y
         return {"bytes": b, "files": n, "found": True}
     if s == "winsxs":
-        return {"bytes": None, "files": 0, "found": _drive_ok(_env("%SYSTEMDRIVE%") + "\\")}
+        if not _drive_ok(_env("%SYSTEMDRIVE%") + "\\"):
+            return {"bytes": None, "files": 0, "found": False}
+        return {"bytes": winsxs_estimate(), "files": 0, "found": True}
     if s in NOSPACE:
         return {"bytes": None, "files": 0, "found": True, "nospace": True}
     if s == "shadow":
@@ -529,6 +531,46 @@ def measure(item, now=None):
             total += size
             files += 1
     return {"bytes": total, "files": files, "found": any(_roots(t) for t in tg)}
+
+
+_UNITS = {"byte": 1, "bytes": 1, "kb": 2**10, "mb": 2**20, "gb": 2**30, "tb": 2**40}
+
+
+def parse_analyze(out):
+    """Uscita di 'DISM /AnalyzeComponentStore' (in qualunque lingua: l'ordine delle righe e' sempre lo stesso) ->
+    byte recuperabili: "copie di backup e funzionalita' disattivate" + "cache e dati temporanei". Se Windows dice
+    che non ci sono pacchetti da recuperare, resta solo la cache. None se l'uscita non e' leggibile."""
+    sizes, ints = [], []
+    for line in (out or "").splitlines():
+        if ":" not in line:
+            continue
+        val = line.split(":", 1)[1].strip()
+        m = re.fullmatch(r"([\d.,]+)\s*(bytes?|KB|MB|GB|TB)", val, re.I)
+        if m:
+            sizes.append(float(m.group(1).replace(",", ".")) * _UNITS[m.group(2).lower()])
+        elif re.fullmatch(r"\d+", val):
+            ints.append(int(val))
+    if len(sizes) < 5:
+        return None
+    rec = sizes[3] + sizes[4]
+    if ints and ints[-1] == 0:
+        rec = sizes[4]
+    return int(rec)
+
+
+def winsxs_estimate(max_age=6 * 3600):
+    """Stima dello spazio che libera la pulizia di WinSxS (DISM, circa 1 minuto; tenuta per qualche ora)."""
+    d = load()
+    w = d.get("winsxs") or {}
+    if w.get("bytes") is not None and time.time() - w.get("t", 0) < max_age:
+        return w["bytes"]
+    code, out = _run(["dism", "/Online", "/Cleanup-Image", "/AnalyzeComponentStore"], 600)
+    b = parse_analyze(out) if code == 0 else None
+    if b is not None:
+        d = load()
+        d["winsxs"] = {"t": time.time(), "bytes": b}
+        save(d)
+    return b
 
 
 # ---------------------------------------------------------------------------------------------- pulizia
@@ -582,6 +624,9 @@ def clean(item):
     if s == "winsxs":
         before = _free()
         code, out = _run(["dism", "/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"], 3600)
+        d = load()
+        d.pop("winsxs", None)  # la stima va rifatta
+        save(d)
         return _res(max(0, _free() - before), note="" if code == 0 else "DISM ha risposto con il codice %d" % code)
     if s == "eventlogs":
         before = measure(item, now)["bytes"] or 0
@@ -768,7 +813,7 @@ def scan(job=None):
         res = {}
         for i in ITEMS:
             if job:
-                job.msg("Calcolo: " + i["name"])
+                job.msg("Calcolo: " + i["name"] + (" (circa un minuto)" if i.get("special") == "winsxs" else ""))
                 job.live = {"id": i["id"]}
             try:
                 res[i["id"]] = measure(i, now)
