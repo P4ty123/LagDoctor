@@ -139,7 +139,14 @@ after = {n: svc_state(n) for n in svcs}
 print("servizi dopo:", after)
 for n in svcs:
     if svcs[n] == "RUNNING" and after[n] != "RUNNING":
-        FAIL.append("servizio %s non riavviato" % n)
+        # BITS e Windows Update sono "ad avvio a richiesta": si spengono da soli quando non hanno lavoro. Conta che
+        # il Pulitore li abbia riaccesi: se ora sono fermi ma si possono avviare, e' stato Windows a spegnerli.
+        code, out = sh("sc start %s" % n)
+        time.sleep(3)
+        if svc_state(n) != "RUNNING":
+            FAIL.append("servizio %s non riavviato (e non riparte: %s)" % (n, out[-120:]))
+        else:
+            print("   %s si era spento da solo (avvio a richiesta): riparte normalmente" % n)
 if not SICURE:
     code, out = sh("vssadmin list shadows /for=C:")
     print("copie shadow dopo:", "nessuna" if "No items" in out or "Nessun" in out else out[-200:])

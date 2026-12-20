@@ -3,6 +3,8 @@
 - Pulitore: "Componenti di Windows superati (WinSxS)" ora mostra quanto spazio libera, invece di "lenta", e il
   suo peso entra nel totale. LagDoctor lo calcola con il comando ufficiale di Windows (DISM, circa un minuto
   durante Analizza; poi il risultato resta valido per qualche ora).
+- Pulitore: quando ferma Windows Update, BITS o la cache dei caratteri per pulirli, aspetta che siano fermi davvero
+  e che ripartano davvero, invece di dare solo il comando.
 - Download: ogni versione pubblica anche LagDoctor-Setup.exe, copia identica dell'installatore con nome fisso,
   per il link di download diretto. L'aggiornamento automatico continua a usare il file con la versione nel nome.
 

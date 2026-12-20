@@ -595,8 +595,26 @@ def _delete_files(item, now):
     return freed, done, locked
 
 
-def _svc(action, name):
-    return _run(["sc", action, name], 60)[0] == 0
+def _svc_state(name):
+    code, out = _run(["sc", "query", name], 30)
+    m = re.search(r"STATE\s*:\s*\d+\s+(\w+)", out)
+    return m.group(1).upper() if m else None
+
+
+def _svc(action, name, wait=30):
+    """Ferma ("stop") o avvia ("start") un servizio e aspetta che lo sia davvero (sc risponde subito, il servizio
+    ci mette qualche secondo). "stop" restituisce True solo se il servizio era acceso: e' quello da riavviare."""
+    if action == "stop" and _svc_state(name) != "RUNNING":
+        return False
+    _run(["sc", action, name], 60)
+    want = "STOPPED" if action == "stop" else "RUNNING"
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        st = _svc_state(name)
+        if st == want or st is None:
+            break
+        time.sleep(0.5)
+    return True
 
 
 def _res(freed=0, files=0, locked=0, note=""):
@@ -644,7 +662,6 @@ def clean(item):
         return _res(max(0, _free() - before))
     if s == "wu":
         stopped = [n for n in ("wuauserv", "bits") if _svc("stop", n)]
-        time.sleep(2)
         try:
             freed, done, locked = _delete_files(item, now)
         finally:
@@ -659,7 +676,6 @@ def clean(item):
         return _res(max(freed, before - after), done)
     if s == "fonts":
         stopped = [n for n in ("FontCache", "FontCache3.0.0.0") if _svc("stop", n)]
-        time.sleep(2)
         try:
             freed, done, locked = _delete_files(item, now)
         finally:

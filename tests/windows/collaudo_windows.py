@@ -286,7 +286,10 @@ def f_manutenzione():
     assert T.reg_read("HKLM", G.MAINT_KEY, "MaintenanceDisabled")[0] == 1, "Manutenzione automatica non sospesa"
     e.deactivate("collaudo")
     dopo = stati()
-    diff = [p for p in prima if prima[p] != dopo.get(p)]
+    # "Running" e "Ready" sono entrambe attivita' accese (una sta solo lavorando in quel momento): conta che quelle
+    # accese prima siano accese dopo e quelle spente prima siano spente dopo
+    on = lambda st: (st or "") != "Disabled"
+    diff = [p for p in prima if on(prima[p]) != on(dopo.get(p))]
     assert not diff, "non rimesse com'erano: %s" % diff[:3]
     assert T.reg_read("HKLM", G.MAINT_KEY, "MaintenanceDisabled")[0] == reg0, "Manutenzione automatica non rimessa"
     return True, "%d attivita' sospese e rimesse, %d presenti" % (len(sospese), len(prima))
