@@ -1,3 +1,11 @@
+## LagDoctor 5.25.38
+
+- Pulitore: "Componenti di Windows superati (WinSxS)" ora mostra quanto spazio libera, invece di "lenta", e il
+  suo peso entra nel totale. LagDoctor lo calcola con il comando ufficiale di Windows (DISM, circa un minuto
+  durante Analizza; poi il risultato resta valido per qualche ora).
+- Download: ogni versione pubblica anche LagDoctor-Setup.exe, copia identica dell'installatore con nome fisso,
+  per il link di download diretto. L'aggiornamento automatico continua a usare il file con la versione nel nome.
+
 ## LagDoctor 5.25.37
 
 - Nuovo Pulitore (scheda Pulitore): libera spazio togliendo i file che Windows e i programmi ricreano da soli.
