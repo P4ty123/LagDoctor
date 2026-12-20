@@ -6,10 +6,10 @@ jobs:
   w:
     runs-on: windows-latest
     steps:
-      - name: Analisi WinSxS (DISM)
-        shell: pwsh
-        run: |
-          $t = Get-Date
-          dism /Online /Cleanup-Image /AnalyzeComponentStore
-          "durata: " + ((Get-Date) - $t).TotalSeconds
-          Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches" | Select-Object -ExpandProperty PSChildName
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install psutil==7.0.0
+      - name: Stima WinSxS dal Pulitore
+        run: python -c "import time; from lagdoctor import cleaner as C; t=time.time(); b=C.winsxs_estimate(max_age=0); print('STIMA', b, round(b/2**30,2) if b else None, 'GB', round(time.time()-t), 's'); it=C.BY_ID['winsxs']; print('MISURA', C.measure(it)); assert b is not None"
