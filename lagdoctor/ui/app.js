@@ -930,7 +930,7 @@ async function pulitorePage(job) {
   if (busy) {
     const n = r.items.findIndex((i) => i.id === live) + 1;
     sum = `<div class="pl-k">${cleaning ? "Pulizia in corso" : "Analisi in corso"}</div><div class="pl-prog"><i style="width:${Math.round(n / r.items.length * 100)}%"></i></div><div class="pl-s">${esc((job.messages[job.messages.length - 1] || "").replace(/^(Calcolo|Pulisco): /, ""))}</div>`;
-  } else if (scan) sum = `<div class="pl-k">Da liberare</div><div class="pl-big">${bytesIt(total)}</div>${on.some((i) => i.slow) ? '<div class="pl-s">+ WinSxS, si vede alla fine</div>' : ""}`;
+  } else if (scan) sum = `<div class="pl-k">Da liberare</div><div class="pl-big">${bytesIt(total)}</div>${on.some((i) => i.slow && !(scan[i.id] && scan[i.id].bytes != null)) ? '<div class="pl-s">+ WinSxS, si vede alla fine</div>' : ""}`;
   else if (justDone) sum = `<div class="pl-k ok">${hsv("check")}Pulizia completata</div><div class="pl-big ok">${bytesIt(last.freed)}</div><div class="pl-s">liberati. Premi Analizza per ricontrollare.</div>`;
   else sum = `<div class="pl-s">Premi <b>Analizza</b>: calcola lo spazio di ogni voce senza cancellare niente.</div>`;
   /* categorie */
@@ -944,7 +944,7 @@ async function pulitorePage(job) {
     let right = "";
     if (live === i.id) right = '<span class="pl-spin"></span>';
     else if (res) right = `<span class="pl-sz ok">${res.freed ? "-" + bytesIt(res.freed) : "fatto"}</span>`;
-    else if (i.slow) right = '<span class="pl-sz mut">lenta</span>';
+    else if (i.slow && !(m && m.bytes != null)) right = '<span class="pl-sz mut">lenta</span>';
     else if (m && m.nospace) right = '<span class="pl-sz mut">privacy</span>';
     else if (m && !m.found) right = '<span class="pl-sz mut">non presente</span>';
     else if (m) right = `<span class="pl-sz ${m.bytes > 500 * 1024 ** 2 ? "big" : ""}">${bytesIt(m.bytes)}</span>`;
