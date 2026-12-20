@@ -558,17 +558,91 @@ def parse_analyze(out):
     return int(rec)
 
 
+# Stima chiesta alla Pulizia disco di Windows (cleanmgr): ogni sua voce e' un componente COM ("gestore") registrato in
+# VolumeCaches. Gli si chiede quanto spazio libererebbe (GetSpaceUsed), esattamente come fa la Pulizia disco.
+VC_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
+VC_CS = r"""
+using System; using System.Runtime.InteropServices; using Microsoft.Win32;
+[ComImport, Guid("6E793361-73C6-11D0-8469-00AA00442901"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IEmptyVolumeCacheCallBack {
+  [PreserveSig] int ScanProgress(ulong used, uint flags, [MarshalAs(UnmanagedType.LPWStr)] string status);
+  [PreserveSig] int PurgeProgress(ulong freed, ulong toFree, uint flags, [MarshalAs(UnmanagedType.LPWStr)] string status);
+}
+[ComImport, Guid("02B7E3BA-4DB3-11D2-B2D9-00C04F8EEC8C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IEmptyVolumeCache2 {
+  [PreserveSig] int Initialize(IntPtr hk, [MarshalAs(UnmanagedType.LPWStr)] string vol, out IntPtr name, out IntPtr desc, out uint flags);
+  [PreserveSig] int GetSpaceUsed(out ulong used, IEmptyVolumeCacheCallBack cb);
+  [PreserveSig] int Purge(ulong toFree, IEmptyVolumeCacheCallBack cb);
+  [PreserveSig] int ShowProperties(IntPtr hwnd);
+  [PreserveSig] int Deactivate(out uint flags);
+  [PreserveSig] int InitializeEx(IntPtr hk, [MarshalAs(UnmanagedType.LPWStr)] string vol, [MarshalAs(UnmanagedType.LPWStr)] string key,
+    out IntPtr name, out IntPtr desc, out IntPtr btn, out uint flags);
+}
+[ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+public class LdCb : IEmptyVolumeCacheCallBack {
+  public int ScanProgress(ulong used, uint flags, string status) { return 0; }
+  public int PurgeProgress(ulong freed, ulong toFree, uint flags, string status) { return 0; }
+}
+public static class LdVc {
+  public static string Space(string handler, string vol) {
+    RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\" + handler);
+    if (k == null) return "ASSENTE";
+    string clsid = k.GetValue("") as string;
+    if (string.IsNullOrEmpty(clsid)) return "ASSENTE";
+    object o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid)));
+    IEmptyVolumeCache2 c = (IEmptyVolumeCache2)o;
+    IntPtr n, d, b; uint f;
+    int hr = c.InitializeEx(k.Handle.DangerousGetHandle(), vol, handler, out n, out d, out b, out f);
+    if (hr < 0) return "ERRORE init " + hr.ToString("X");
+    ulong used; hr = c.GetSpaceUsed(out used, new LdCb());
+    uint f2; c.Deactivate(out f2);
+    if (hr < 0) return "ERRORE spazio " + hr.ToString("X");
+    return used.ToString();
+  }
+}
+"""
+
+
+def diskcleanup_space(handlers, volume=None, timeout=600):
+    """{gestore: byte} secondo la Pulizia disco di Windows (None dove non disponibile)."""
+    import tempfile
+    vol = (volume or _env("%SYSTEMDRIVE%")).rstrip("\\") + "\\"
+    lines = ["$ErrorActionPreference='Stop'", "Add-Type -TypeDefinition @'", VC_CS, "'@"]
+    for h in handlers:
+        lines.append("try { '%s|' + [LdVc]::Space('%s', '%s') } catch { '%s|ERRORE ' + $_.Exception.Message }"
+                     % (h, h.replace("'", "''"), vol, h))
+    path = os.path.join(tempfile.gettempdir(), "lagdoctor_pulizia_disco.ps1")
+    with open(path, "w", encoding="utf-8-sig") as f:
+        f.write("\r\n".join(lines))
+    try:
+        code, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass",
+                          "-File", path], timeout)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    res = {h: None for h in handlers}
+    for l in out.splitlines():
+        h, _, v = l.strip().partition("|")
+        if h in res and v.strip().isdigit():
+            res[h] = int(v.strip())
+    res["_out"] = out[-600:]
+    return res
+
+
 def winsxs_estimate(max_age=6 * 3600):
-    """Stima dello spazio che libera la pulizia di WinSxS (DISM, circa 1 minuto; tenuta per qualche ora)."""
+    """Stima dello spazio che libera la pulizia di WinSxS: quella della Pulizia disco di Windows ("Pulizia di Windows
+    Update"), la stessa che mostrano cleanmgr e Cleanmgr+. Ci mette qualche decina di secondi: tenuta per qualche ora.
+    Se la Pulizia disco non risponde, nessuna stima (la voce resta "lenta") invece di un numero gonfiato."""
     d = load()
     w = d.get("winsxs") or {}
-    if w.get("bytes") is not None and time.time() - w.get("t", 0) < max_age:
+    if w.get("bytes") is not None and w.get("src") == "cleanmgr" and time.time() - w.get("t", 0) < max_age:
         return w["bytes"]
-    code, out = _run(["dism", "/Online", "/Cleanup-Image", "/AnalyzeComponentStore"], 600)
-    b = parse_analyze(out) if code == 0 else None
+    b = diskcleanup_space(["Update Cleanup"]).get("Update Cleanup")
     if b is not None:
         d = load()
-        d["winsxs"] = {"t": time.time(), "bytes": b}
+        d["winsxs"] = {"t": time.time(), "bytes": b, "src": "cleanmgr"}
         save(d)
     return b
 
@@ -829,7 +903,7 @@ def scan(job=None):
         res = {}
         for i in ITEMS:
             if job:
-                job.msg("Calcolo: " + i["name"] + (" (circa un minuto)" if i.get("special") == "winsxs" else ""))
+                job.msg("Calcolo: " + i["name"] + (" (puo' richiedere un minuto)" if i.get("special") == "winsxs" else ""))
                 job.live = {"id": i["id"]}
             try:
                 res[i["id"]] = measure(i, now)
