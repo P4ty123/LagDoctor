@@ -578,6 +578,14 @@ public interface IEmptyVolumeCache2 {
   [PreserveSig] int InitializeEx(IntPtr hk, [MarshalAs(UnmanagedType.LPWStr)] string vol, [MarshalAs(UnmanagedType.LPWStr)] string key,
     out IntPtr name, out IntPtr desc, out IntPtr btn, out uint flags);
 }
+[ComImport, Guid("8FCE5227-04DA-11D1-A004-00805F8ABE06"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IEmptyVolumeCache {
+  [PreserveSig] int Initialize(IntPtr hk, [MarshalAs(UnmanagedType.LPWStr)] string vol, out IntPtr name, out IntPtr desc, out uint flags);
+  [PreserveSig] int GetSpaceUsed(out ulong used, IEmptyVolumeCacheCallBack cb);
+  [PreserveSig] int Purge(ulong toFree, IEmptyVolumeCacheCallBack cb);
+  [PreserveSig] int ShowProperties(IntPtr hwnd);
+  [PreserveSig] int Deactivate(out uint flags);
+}
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
 public class LdCb : IEmptyVolumeCacheCallBack {
   public int ScanProgress(ulong used, uint flags, string status) { return 0; }
@@ -590,12 +598,22 @@ public static class LdVc {
     string clsid = k.GetValue("") as string;
     if (string.IsNullOrEmpty(clsid)) return "ASSENTE";
     object o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid)));
-    IEmptyVolumeCache2 c = (IEmptyVolumeCache2)o;
-    IntPtr n, d, b; uint f;
-    int hr = c.InitializeEx(k.Handle.DangerousGetHandle(), vol, handler, out n, out d, out b, out f);
-    if (hr < 0) return "ERRORE init " + hr.ToString("X");
-    ulong used; hr = c.GetSpaceUsed(out used, new LdCb());
-    uint f2; c.Deactivate(out f2);
+    IntPtr n, d, b; uint f, f2; ulong used; int hr;
+    IEmptyVolumeCache2 c2 = o as IEmptyVolumeCache2;
+    if (c2 != null) {
+      hr = c2.InitializeEx(k.Handle.DangerousGetHandle(), vol, handler, out n, out d, out b, out f);
+      if (hr < 0) return "ERRORE init2 " + hr.ToString("X");
+      if (hr == 1) return "0";  // S_FALSE: niente da pulire
+      hr = c2.GetSpaceUsed(out used, new LdCb());
+      c2.Deactivate(out f2);
+    } else {
+      IEmptyVolumeCache c = (IEmptyVolumeCache)o;
+      hr = c.Initialize(k.Handle.DangerousGetHandle(), vol, out n, out d, out f);
+      if (hr < 0) return "ERRORE init " + hr.ToString("X");
+      if (hr == 1) return "0";
+      hr = c.GetSpaceUsed(out used, new LdCb());
+      c.Deactivate(out f2);
+    }
     if (hr < 0) return "ERRORE spazio " + hr.ToString("X");
     return used.ToString();
   }
