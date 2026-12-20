@@ -1,0 +1,15 @@
+name: Prova WinSxS
+on:
+  push:
+    branches: [test/winsxs]
+jobs:
+  w:
+    runs-on: windows-latest
+    steps:
+      - name: Analisi WinSxS (DISM)
+        shell: pwsh
+        run: |
+          $t = Get-Date
+          dism /Online /Cleanup-Image /AnalyzeComponentStore
+          "durata: " + ((Get-Date) - $t).TotalSeconds
+          Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches" | Select-Object -ExpandProperty PSChildName
