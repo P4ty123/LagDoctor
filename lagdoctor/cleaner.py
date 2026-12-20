@@ -921,7 +921,7 @@ def scan(job=None):
         res = {}
         for i in ITEMS:
             if job:
-                job.msg("Calcolo: " + i["name"] + (" (puo' richiedere un minuto)" if i.get("special") == "winsxs" else ""))
+                job.msg("Calcolo: " + i["name"] + (" (chiedo a Windows)" if i.get("special") == "winsxs" else ""))
                 job.live = {"id": i["id"]}
             try:
                 res[i["id"]] = measure(i, now)

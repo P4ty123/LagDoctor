@@ -1,3 +1,10 @@
+## LagDoctor 5.25.39
+
+- Pulitore: la stima di "Componenti di Windows superati (WinSxS)" ora viene chiesta alla Pulizia disco di Windows
+  (la stessa di cleanmgr e Cleanmgr+), in pochi secondi. Prima LagDoctor usava DISM e contava anche le funzionalita'
+  disattivate, che la pulizia non toglie: la stima veniva troppo alta (su un PC di prova DISM diceva 2,8 GB, la
+  pulizia ne ha liberati 13 MB; la Pulizia disco di Windows dice il numero giusto).
+
 ## LagDoctor 5.25.38
 
 - Pulitore: "Componenti di Windows superati (WinSxS)" ora mostra quanto spazio libera, invece di "lenta", e il
