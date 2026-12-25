@@ -1,3 +1,22 @@
+## LagDoctor 5.25.40
+
+Game mode piu' stabile: corretti 6 difetti, ognuno con la sua prova nel collaudo.
+
+- "Chiusura di Esplora risorse": a fine partita Esplora risorse tornava con disco e memoria a priorita' bassa fino al
+  riavvio. Ora torna normale e piu' in fretta.
+- I programmi aperti durante la partita da altri programmi restavano rallentati anche dopo. Ora tornano normali. Chat
+  vocale, launcher e overlay aperti cosi' non vengono rallentati nemmeno durante la partita.
+- Un gioco aggiunto (o spento) nella lista mentre e' gia' aperto viene riconosciuto entro pochi secondi.
+- Se il file delle impostazioni e' occupato per un attimo la game mode non si spegne piu' da sola, e se e' occupato
+  quello di stato la partita non parte piu' a meta'.
+- Servizi e attivita' di manutenzione vengono annotati prima di essere fermati. Se la riaccensione non riesce, LagDoctor
+  riprova finche' tornano accesi.
+- Un gioco che si riavvia da solo non fa piu' spegnere e riaccendere la game mode (15 secondi di attesa invece di 6), e
+  nei primi minuti la barra delle applicazioni non va e viene.
+- La segnalazione dei crash di Windows resta accesa mentre giochi: se un gioco si chiude da solo si puo' capire perche'.
+- Con "Avvia con Windows" spento, se il PC si blocca durante una partita tutto viene rimesso a posto al primo accesso.
+- L'avvio con Windows di LagDoctor, della game mode e degli overlay parte a priorita' normale invece che ridotta.
+
 ## LagDoctor 5.25.39
 
 - Pulitore: la stima di "Componenti di Windows superati (WinSxS)" ora viene chiesta alla Pulizia disco di Windows
