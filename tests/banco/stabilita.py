@@ -10,6 +10,9 @@ NAMES = {0x20: "Normale", 0x4000: "INFERIORE AL NORMALE", 0x80: "Alta", 0x8000: 
 PING = r"C:\Windows\System32\PING.EXE"
 
 
+_me = psutil.Process(); _me.nice(0x20); GM._io_mem_set(_me.pid, 2, 5)  # riferimento: tutto normale
+
+
 def desc(p):
     io, mem = GM._io_mem_get(p.pid)
     return "%s, disco %s, memoria %s" % (NAMES.get(p.nice(), hex(p.nice())), io, mem)
@@ -31,7 +34,7 @@ def wait(name, after, secs=30):
 
 
 def sezione(t, fn):
-    print("\n=== " + t, flush=True)
+    print("\n=== " + t, "| questo processo:", desc(_me), flush=True)
     try:
         fn()
     except Exception:
@@ -65,6 +68,14 @@ def esplora():
     print("Esplora risorse riaperto da LagDoctor dopo %.1f s:" % (time.time() - t), desc(p) if p else "non riaperto")
     if p:
         time.sleep(4); print("   dopo altri 4 s:", desc(p) if p.is_running() else "sostituito")
+    if p:  # un programma aperto con doppio clic, cioe' avviato da Esplora risorse
+        bat = r"C:\Temp\Stab\apri.bat"; os.makedirs(os.path.dirname(bat), exist_ok=True)
+        open(bat, "w").write("@%s -n 40 127.0.0.1 >nul\r\n" % PING)
+        t = time.time(); subprocess.Popen([r"C:\Windows\explorer.exe", bat]); c = wait("PING.EXE", t, 30)
+        if c:
+            anc = [x.name() for x in c.parents()]
+            print("programma aperto da quell'Esplora risorse:", desc(c), "| avviato da:", " < ".join(anc[:3])); c.kill()
+        else: print("programma aperto da Esplora risorse: non partito")
     e.deactivate("prova")
 
 
