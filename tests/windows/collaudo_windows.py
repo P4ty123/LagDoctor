@@ -248,6 +248,24 @@ def f_attivita_batteria():
         T.run(["schtasks", "/Delete", "/TN", nome, "/F"])
 
 
+@prova("Pulitore: analisi e pulizia delle voci accese all'inizio, senza toccare i file da non toccare")
+def f_pulitore():
+    import subprocess as sp
+    r = sp.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "prova_pulitore.py"), "--sicure"],
+               capture_output=True, text=True, errors="replace", timeout=1200)
+    print("\n".join("   " + l for l in (r.stdout + r.stderr).strip().splitlines()[-25:]))
+    assert r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()[-1][:200]
+
+
+@prova("Pulitore: stima dello spazio di WinSxS con DISM")
+def f_pulitore_winsxs():
+    from lagdoctor import cleaner as C
+    t0 = time.time()
+    b = C.winsxs_estimate(max_age=0)
+    assert b is not None, "uscita di DISM non letta"
+    return True, "%.2f GB recuperabili (%.0f s)" % (b / 2**30, time.time() - t0)
+
+
 @prova("Game mode: manutenzione di Windows sospesa e rimessa com'era")
 def f_manutenzione():
     from lagdoctor import gamemode as G
@@ -268,7 +286,10 @@ def f_manutenzione():
     assert T.reg_read("HKLM", G.MAINT_KEY, "MaintenanceDisabled")[0] == 1, "Manutenzione automatica non sospesa"
     e.deactivate("collaudo")
     dopo = stati()
-    diff = [p for p in prima if prima[p] != dopo.get(p)]
+    # "Running" e "Ready" sono entrambe attivita' accese (una sta solo lavorando in quel momento): conta che quelle
+    # accese prima siano accese dopo e quelle spente prima siano spente dopo
+    on = lambda st: (st or "") != "Disabled"
+    diff = [p for p in prima if on(prima[p]) != on(dopo.get(p))]
     assert not diff, "non rimesse com'erano: %s" % diff[:3]
     assert T.reg_read("HKLM", G.MAINT_KEY, "MaintenanceDisabled")[0] == reg0, "Manutenzione automatica non rimessa"
     return True, "%d attivita' sospese e rimesse, %d presenti" % (len(sospese), len(prima))
@@ -432,7 +453,7 @@ def main():
     for t in sorted(T.for_vendor(None), key=lambda x: (T.CAT_ORDER.index(x.cat) if x.cat in T.CAT_ORDER else 99, x.id)):
         collauda_voce(t)
     sintassi_powershell()
-    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_manutenzione, f_autorestart, f_timer,
+    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_pulitore_winsxs, f_manutenzione, f_autorestart, f_timer,
               f_cpu, f_verifica, f_icone, f_giochi_aperti):
         f()
     fixpc_veri()  # per ultimo: toglie la console a questo processo, come nell'exe di LagDoctor

@@ -153,8 +153,14 @@ def check_gamemode():
     if on:
         rows.append({"group": "Game mode", "name": "Programma invisibile della game mode", "res": "ok" if st.get("running") else "ko",
                      "msg": "in esecuzione" if st.get("running") else "PROBLEMA: non e' in esecuzione", "detail": []})
-        rows.append({"group": "Game mode", "name": "Avvio con Windows della game mode", "res": "ok" if st.get("autostart") else "ko",
-                     "msg": "attivita' presente" if st.get("autostart") else "PROBLEMA: attivita' all'avvio assente", "detail": []})
+        want, delay = G.autostart_of(c)
+        if want:
+            rows.append({"group": "Game mode", "name": "Avvio con Windows della game mode", "res": "ok" if st.get("autostart") else "ko",
+                         "msg": ("attivita' presente" + (", parte %d secondi dopo l'accesso" % delay if delay else ""))
+                         if st.get("autostart") else "PROBLEMA: attivita' all'avvio assente", "detail": []})
+        else:
+            rows.append({"group": "Game mode", "name": "Avvio con Windows della game mode", "res": "off",
+                         "msg": "spento da te: parte quando apri LagDoctor", "detail": []})
         games = [g["name"] for g in c.get("games", []) if g.get("on")]
         rows.append({"group": "Game mode", "name": "Giochi seguiti", "res": "ok" if games else "ko",
                      "msg": ", ".join(games) if games else "nessun gioco acceso nell'elenco", "detail": []})

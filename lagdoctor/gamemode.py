@@ -39,6 +39,7 @@ LOG = os.path.join(ROOT, "gamemode.log")
 TASK = "LagDoctor GameMode"
 LAUNCH_TASK = "LagDoctor Avvio utente"
 CREATE_NO_WINDOW = 0x08000000
+SCAN_VER = 2  # aumentare quando si riconoscono giochi nuovi (2 = emulatori): la lista si aggiorna da sola una volta
 POLL = 5.0  # secondi tra un controllo completo e l'altro dei processi aperti
 QUICK = 1.0  # ogni secondo: controllo leggero dei soli processi nuovi (per attivarsi appena parte un gioco)
 GRACE = 6.0  # secondi senza giochi prima di spegnere (alcuni giochi si riavviano da soli all'avvio)
@@ -1193,7 +1194,7 @@ class Engine:
             prev = p.nice()
             if prev != 0x20:  # solo quelli a priorita' Normale
                 return False
-            p.nice(getattr(self, "_bg_class", 0x4000))  # SOLO BANCO DI PROVA: classe scelta nelle opzioni
+            p.nice(0x4000)    # BELOW_NORMAL
             rec = [p.create_time(), prev, p.info.get("name") or p.name(), None, None, vendor, False]
             if getattr(self, "_eco_on", False) and _eco(p.pid, True):
                 rec[6] = True
@@ -1212,7 +1213,6 @@ class Engine:
         opts = opts or DEFAULT_OPTS
         io_mem = bool(opts.get("bg_io"))
         self._eco_on = bool(opts.get("eco_bg")) and bool(self.eco.get("apply"))
-        self._bg_class = int(opts.get("bg_class") or 0x4000)
         changed = 0
         if opts.get("bg_priority"):
             for p in self._user_bg(only_new=True):
@@ -1602,17 +1602,51 @@ def _pythonw():
     return pw if os.path.isfile(pw) else sys.executable
 
 
-def enable():
-    """Crea l'attivita' che parte con Windows (con i permessi di amministratore) e avvia subito la game mode."""
-    c = load_config()
-    c["enabled"] = True
-    save_config(c)
+MAX_DELAY = 60  # secondi di ritardo massimo dell'avvio con Windows
+
+
+def autostart_of(c):
+    """(parte con Windows?, ritardo in secondi). Di base: si', subito (come le versioni precedenti)."""
+    try:
+        d = max(0, min(MAX_DELAY, int(c.get("delay") or 0)))
+    except (TypeError, ValueError):
+        d = 0
+    return c.get("autostart", True) is not False, d
+
+
+def apply_autostart(c):
+    """Crea (con il ritardo scelto) o toglie l'attivita' che avvia la game mode all'accesso a Windows."""
+    on, delay = autostart_of(c)
+    if not (c.get("enabled") and on):
+        _run(["schtasks", "/Delete", "/TN", TASK, "/F"])
+        return True
     cmd = paths.gui_cmd("--gamemode")
-    code, out = _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd),
-                      "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"])
+    code, out = _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd), "/SC", "ONLOGON", "/RL", "HIGHEST",
+                      *(["/DELAY", "%04d:%02d" % (delay // 60, delay % 60)] if delay else []), "/F"])
     if code != 0:
         raise RuntimeError("non riesco a creare l'avvio automatico: " + out[-200:])
     schedtask.fix(TASK)  # parte anche a batteria, non viene chiusa staccando la corrente ne' dopo 3 giorni
+    return True
+
+
+def set_autostart(on=None, delay=None):
+    c = load_config()
+    if on is not None:
+        c["autostart"] = bool(on)
+    if delay is not None:
+        c["delay"] = max(0, min(MAX_DELAY, int(delay)))
+    save_config(c)
+    apply_autostart(c)
+    return c
+
+
+def enable():
+    """Accende la game mode: avvio con Windows (se scelto) e programma invisibile subito."""
+    c = load_config()
+    c["enabled"] = True
+    save_config(c)
+    apply_autostart(c)
+    cmd = paths.gui_cmd("--gamemode")
     if not daemon_pid():
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True
@@ -1684,8 +1718,10 @@ def ensure_running():
     if not c.get("enabled"):
         return False
     cmd = paths.gui_cmd("--gamemode")
-    if _run(["schtasks", "/Create", "/TN", TASK, "/TR", paths.quote(cmd), "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"])[0] == 0:
-        schedtask.fix(TASK)
+    try:
+        apply_autostart(c)
+    except Exception as e:
+        log("avvio con Windows non ricreato: %s" % e)
     if not daemon_pid():
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True
