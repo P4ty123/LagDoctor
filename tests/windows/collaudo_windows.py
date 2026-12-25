@@ -236,14 +236,14 @@ def f_attivita_batteria():
            "/RL", "HIGHEST", "/F"])
     try:
         leggi = lambda: T.ps("$s = (Get-ScheduledTask -TaskPath '\\' -TaskName '%s').Settings; "
-                             "'{0}|{1}|{2}|{3}|{4}' -f $s.DisallowStartIfOnBatteries, $s.StopIfGoingOnBatteries, "
-                             "$s.ExecutionTimeLimit, $s.RestartCount, $s.RestartInterval" % nome)[1].strip()
+                             "'{0}|{1}|{2}|{3}|{4}|{5}' -f $s.DisallowStartIfOnBatteries, $s.StopIfGoingOnBatteries, "
+                             "$s.ExecutionTimeLimit, $s.RestartCount, $s.RestartInterval, $s.Priority" % nome)[1].strip()
         prima = leggi()
         print("   impostazioni normali di schtasks:", prima)
         assert schedtask.fix(nome), "impostazioni non cambiate"
         dopo = leggi()
         print("   dopo LagDoctor:", dopo)
-        assert dopo == "False|False|PT0S|3|PT1M", dopo
+        assert dopo == "False|False|PT0S|3|PT1M|5", dopo
     finally:
         T.run(["schtasks", "/Delete", "/TN", nome, "/F"])
 
@@ -264,6 +264,115 @@ def f_pulitore_winsxs():
     b = C.winsxs_estimate(max_age=0)
     assert b is not None, "uscita di DISM non letta"
     return True, "%.2f GB recuperabili (%.0f s)" % (b / 2**30, time.time() - t0)
+
+
+def _prio(p):
+    from lagdoctor import gamemode as G
+    return (p.nice(),) + G._io_mem_get(p.pid)
+
+
+NORMALE = (0x20, 2, 5)  # CPU normale, disco normale, memoria normale
+
+
+def _me_normale():
+    """La macchina di GitHub a volte avvia tutto a priorita' bassa: il riferimento deve essere normale."""
+    import psutil
+    from lagdoctor import gamemode as G
+    psutil.Process().nice(0x20)
+    G._io_mem_set(os.getpid(), 2, 5)
+
+
+def _aspetta(nome, dopo, secs=30):
+    import psutil
+    t = time.time()
+    while time.time() - t < secs:
+        for p in psutil.process_iter(["name", "create_time"]):
+            if (p.info["name"] or "").lower() == nome.lower() and (p.info["create_time"] or 0) >= dopo - 1:
+                return p
+        time.sleep(0.2)
+
+
+PING = r"C:\Windows\System32\PING.EXE"
+
+
+@prova("Game mode: Esplora risorse chiuso e riaperto torna a priorita' normale (CPU, disco, memoria)")
+def f_gm_esplora():
+    from lagdoctor import gamemode as G
+    _me_normale()
+    e = G.Engine()
+    e.j = {"bg": {}, "services": [], "qos": [], "restart": [], "since": time.time()}
+    e._close_processes({"close_shell": True})
+    if not e.j.get("explorer"):
+        return True, "Esplora risorse non era aperto: niente da provare"
+    time.sleep(2)
+    t = time.time()
+    e.restore_shell()
+    p = _aspetta("explorer.exe", t)
+    dt = time.time() - t
+    e.shell_thread.join(40)
+    e.deactivate("collaudo")
+    assert p, "Esplora risorse non riaperto"
+    p = _aspetta("explorer.exe", t)
+    assert _prio(p) == NORMALE, "dopo la riapertura: %s" % (_prio(p),)
+    return True, "riaperto in %.1f s" % dt
+
+
+@prova("Game mode: programmi aperti durante la partita tornano a priorita' normale")
+def f_gm_figli():
+    import shutil
+    import psutil
+    from lagdoctor import gamemode as G
+    _me_normale()
+    d = tempfile.mkdtemp()
+    exe = os.path.join(d, "ProvaBrowser.exe")
+    shutil.copy(r"C:\Windows\System32\cmd.exe", exe)
+    t0 = time.time()
+    par = subprocess.Popen('"%s" /c "%s -n 9 127.0.0.1 >nul & %s -n 60 127.0.0.1 >nul"' % (exe, PING, PING))
+    time.sleep(1.5)
+    pp = psutil.Process(par.pid)
+    e = G.Engine()
+    e.j = {"bg": {}, "services": [], "qos": [], "restart": [], "since": time.time()}
+    try:
+        prima = _prio(pp)
+        e.lower_background(dict(G.DEFAULT_OPTS))
+        durante = _prio(pp)
+        ch = _aspetta("PING.EXE", t0 + 7)
+        assert ch, "secondo programma non partito"
+        nato = _prio(ch)
+        e.lower_background(dict(G.DEFAULT_OPTS))
+        e.deactivate("collaudo")
+        assert prima == NORMALE and durante[0] == 0x4000, (prima, durante)
+        assert nato[0] == 0x4000, "la priorita' non viene piu' ereditata? %s" % (nato,)
+        assert _prio(pp) == NORMALE and _prio(ch) == NORMALE, "dopo la partita: %s, aperto durante: %s" % (_prio(pp), _prio(ch))
+    finally:
+        e.deactivate("collaudo")
+        par.kill()
+        ch = _aspetta("PING.EXE", t0 + 7, 1)
+        ch and ch.kill()
+    return True, "nato con %s, dopo la partita normale" % (nato,)
+
+
+@prova("Game mode: attivita' create in un colpo solo (avvio come utente, ripristino al prossimo accesso)")
+def f_gm_attivita():
+    from lagdoctor import gamemode as G, schedtask
+    _me_normale()
+    t = time.time()
+    G.launch_as_user(PING, "-n 40 127.0.0.1", fast=True)
+    p = _aspetta("PING.EXE", t)
+    dt = time.time() - t
+    assert p, "programma non partito"
+    pr = _prio(p)
+    p.kill()
+    assert pr[0] == 0x20, "priorita' %s" % (pr,)
+    nome = "LagDoctorCollaudoRipristino"
+    try:
+        assert schedtask.create(nome, r"C:\Windows\System32\cmd.exe", '/c "exit & rem <prova>"', logon=True, highest=True)
+        out = T.ps("$t = Get-ScheduledTask -TaskPath '\\' -TaskName '%s'; '{0}|{1}|{2}|{3}' -f $t.Principal.RunLevel, "
+                   "$t.Settings.Priority, $t.Settings.DisallowStartIfOnBatteries, $t.Triggers.Count" % nome)[1].strip()
+        assert out == "Highest|5|False|1", out
+    finally:
+        T.run(["schtasks", "/Delete", "/TN", nome, "/F"])
+    return True, "programma avviato in %.1f s, priorita' %s" % (dt, pr)
 
 
 @prova("Game mode: manutenzione di Windows sospesa e rimessa com'era")
@@ -453,7 +562,7 @@ def main():
     for t in sorted(T.for_vendor(None), key=lambda x: (T.CAT_ORDER.index(x.cat) if x.cat in T.CAT_ORDER else 99, x.id)):
         collauda_voce(t)
     sintassi_powershell()
-    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_pulitore_winsxs, f_manutenzione, f_autorestart, f_timer,
+    for f in (f_autostart_lettura, f_autostart_servizio, f_autostart_attivita, f_attivita_batteria, f_pulitore, f_pulitore_winsxs, f_gm_attivita, f_gm_figli, f_gm_esplora, f_manutenzione, f_autorestart, f_timer,
               f_cpu, f_verifica, f_icone, f_giochi_aperti):
         f()
     fixpc_veri()  # per ultimo: toglie la console a questo processo, come nell'exe di LagDoctor

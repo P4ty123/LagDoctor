@@ -11,6 +11,10 @@ from lagdoctor import gamemode as G
 calls = []
 def fake_ps(cmd, timeout=120):
     calls.append(cmd)
+    if "'ON:'" in cmd:
+        return 0, "ON:" + G.MAINT_TASKS[0] + "\nON:" + G.MAINT_TASKS[8] + "\nON:" + G.MAINT_TASKS[9] + "\nFINE"
+    if "Enable-ScheduledTask" in cmd:
+        return 0, "FINE"
     if "Disable-ScheduledTask" in cmd:
         return 0, "DIS:" + G.MAINT_TASKS[0] + "\nDIS:" + G.MAINT_TASKS[8] + "\nERR:" + G.MAINT_TASKS[9] + "\nFINE"
     return 0, ""

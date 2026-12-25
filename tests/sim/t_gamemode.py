@@ -113,12 +113,15 @@ def fake_ps(c, timeout=120):
     CMDS.append("PS " + c[:70])
     if "Stop-Service" in c:
         return 0, "STOP:WSearch\nSTOP:SysMain\nSTOP:wuauserv\nERR:DoSvc\nFINE"
+    if "Start-Service" in c or "ScheduledTask" in c:
+        return 0, "FINE"
     if "New-NetQosPolicy" in c:
         return 0, "OK"
     return 0, ""
 
 
 GM._ps = fake_ps
+GM._running_services = lambda names: None  # servizi finti: li elenca fake_ps
 GM._timer = lambda on: CMDS.append("TIMER %s" % on) or True
 GM._trim = lambda pid: True
 GM._set_gpu_priority = lambda pid, cls: CMDS.append("GPU %d %d" % (pid, cls)) or True

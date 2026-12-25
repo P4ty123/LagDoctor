@@ -36,14 +36,19 @@ IFEO_FILE = os.path.join(ROOT, "gamemode_priorita_windows.json")  # priorita' im
 IFEO = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"
 IFEO_CLASS = {"high": 3, "above": 6}  # valori di CpuPriorityClass
 LOG = os.path.join(ROOT, "gamemode.log")
+PENDING = os.path.join(ROOT, "gamemode_da_rimettere.json")  # servizi/attivita' non riaccesi: si riprova
 TASK = "LagDoctor GameMode"
 LAUNCH_TASK = "LagDoctor Avvio utente"
+RESCUE_TASK = "LagDoctor Ripristino"  # solo mentre giochi, se la game mode non parte con Windows (vedi arm_rescue)
+RESCUE_ARG = "--ripristina-partita"
 CREATE_NO_WINDOW = 0x08000000
 SCAN_VER = 2  # aumentare quando si riconoscono giochi nuovi (2 = emulatori): la lista si aggiorna da sola una volta
 POLL = 5.0  # secondi tra un controllo completo e l'altro dei processi aperti
 QUICK = 1.0  # ogni secondo: controllo leggero dei soli processi nuovi (per attivarsi appena parte un gioco)
-GRACE = 6.0  # secondi senza giochi prima di spegnere (alcuni giochi si riavviano da soli all'avvio)
-SHELL_GRACE = 1.5  # Esplora risorse invece torna appena il gioco si chiude
+GRACE = 15.0  # secondi senza giochi prima di spegnere (alcuni giochi si riavviano da soli all'avvio)
+SHELL_GRACE = 1.5  # Esplora risorse invece torna appena il gioco si chiude...
+SHELL_GRACE_START = 10.0  # ...tranne nei primi minuti: launcher -> gioco, o gioco che si riavvia (niente va e vieni)
+SHELL_START = 120.0  # quanto durano quei "primi minuti"
 AC_WAIT = 8.0  # secondi di attesa prima di toccare un gioco nuovo (per vedere se parte un anti-cheat)
 
 PRIORITY = {"high": ("Alta", 0x00000080, 4), "above": ("Superiore al normale", 0x00008000, 3),
@@ -90,8 +95,8 @@ OPTIONS = [
      "modalita' Xbox di Windows libera RAM proprio non caricando questi componenti.",
      "Nessuno: Windows li riapre da solo quando servono."),
     ("stop_services", True, "Ferma i servizi non necessari",
-     "Ferma temporaneamente indicizzazione della ricerca, SysMain (Superfetch), telemetria, segnalazione errori, "
-     "mappe offline. Ripartono quando chiudi il gioco.",
+     "Ferma temporaneamente indicizzazione della ricerca, SysMain (Superfetch), telemetria e mappe offline. "
+     "Ripartono quando chiudi il gioco.",
      "La ricerca di Windows puo' essere piu' lenta durante il gioco."),
     ("stop_updates", True, "Blocca aggiornamenti e download in background",
      "Ferma Windows Update, BITS, Ottimizzazione recapito e gli aggiornamenti di Edge, Google, Firefox e Adobe: "
@@ -144,8 +149,9 @@ APPS = ["widgets.exe", "widgetservice.exe", "phoneexperiencehost.exe", "yourphon
 # CPU); chiuderle non dava vantaggi e alla fine la barra delle applicazioni ci metteva di piu' a ridisegnarsi
 SHELL = ["explorer.exe"]
 SERVICES = {
-    # PcaSvc non c'e': Windows lo riavvia a ogni programma che si apre, fermarlo non serve
-    "stop_services": ["WSearch", "SysMain", "DiagTrack", "WerSvc", "MapsBroker"],
+    # PcaSvc non c'e': Windows lo riavvia a ogni programma che si apre, fermarlo non serve. WerSvc (segnalazione
+    # errori) nemmeno: lavora solo quando un programma va in crash, e fermarlo fa perdere le informazioni sul crash
+    "stop_services": ["WSearch", "SysMain", "DiagTrack", "MapsBroker"],
     "stop_updates": ["wuauserv", "UsoSvc", "BITS", "DoSvc", "edgeupdate", "edgeupdatem", "gupdate", "gupdatem",
                      "MozillaMaintenance", "AdobeARMservice"],
 }
@@ -225,6 +231,28 @@ def _hide_minimized_stubs(timeout=20):
         return len(stubs)
     except Exception:
         return 0
+
+
+def _normal_shell(timeout=20):
+    """Esplora risorse appena riaperto: priorita' di CPU, disco e memoria normali (un programma avviato
+    dall'Utilita' di pianificazione puo' nascere con disco e memoria a priorita' bassa, e resterebbe cosi')."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        found = [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == "explorer.exe"]
+        for p in found:
+            _set_normal(p)
+        if found and time.time() - t0 > 3:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _after_shell():
+    try:
+        _normal_shell()
+    except Exception as e:
+        log("priorita' di Esplora risorse: %s" % e)
+    _hide_minimized_stubs()
 
 
 ULTIMATE = "e9a42b02-d5df-448d-aa00-03f14749eb61"
@@ -325,25 +353,63 @@ VENDOR_PROCS = {
     "msi.notifyserver.exe",
 }
 
+AC_PREFIX = ("easyanticheat", "beservice", "battleye", "faceit", "vanguard", "vgc", "vgtray")  # mai toccati
 PROTECT_PREFIX = ("discord", "voicemeeter", "razer", "lghub", "steelseries", "obs", "nvidia", "nv", "amd", "radeon",
                   "easyanticheat", "beservice", "battleye", "faceit", "vanguard", "spotify", "corsair", "asus",
                   "armoury", "msi", "elgato", "wave link", "nahimic", "realtek", "sonic")
 
 
 # ------------------------------------------------------------------ file
-def _load(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
+def _load(path, default, strict=False):
+    """Legge un file JSON. Se in quel momento e' occupato (l'interfaccia o la game mode lo stanno scrivendo) riprova
+    per circa un secondo: un file occupato NON e' un file vuoto. Con strict=True, se resta occupato, da' errore invece
+    di restituire il valore di base (altrimenti la game mode crederebbe di essere stata spenta)."""
+    err = None
+    for n in range(20):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return default
+        except ValueError as e:  # contenuto rovinato (es. corrente mancata durante la scrittura)
+            err = e
+            if n >= 3:
+                break
+        except OSError as e:
+            err = e
+        time.sleep(0.05)
+    if strict and not isinstance(err, ValueError):
+        raise OSError("file occupato: %s (%s)" % (os.path.basename(path), err))
+    if strict:
+        try:
+            os.replace(path, path + ".rovinato")
+        except OSError:
+            pass
+    return default
 
 
 def _save(path, data):
-    tmp = path + ".tmp"
+    """Scrittura sicura: file temporaneo, scritto davvero su disco, poi scambiato. Se il file e' occupato riprova."""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+        f.flush()
+        if path in (JOURNAL, CONFIG, PENDING):
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+    for n in range(20):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if n == 19:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.05)
 
 
 def log(msg):
@@ -357,7 +423,7 @@ def log(msg):
 
 
 def load_config():
-    c = _load(CONFIG, {})
+    c = _load(CONFIG, {}, strict=True)
     c.setdefault("enabled", False)
     c.setdefault("games", [])
     c.setdefault("removed", [])
@@ -503,11 +569,7 @@ def _ps(cmd, timeout=120):
 def launch_as_user(exe, args="", fast=False):
     """Avvia un programma con i permessi NORMALI dell'utente (non da amministratore), es. Esplora risorse.
     fast=True: l'attivita' usata per l'avvio viene cancellata dopo, senza far aspettare chi chiama."""
-    tr = '"%s" %s' % (exe, args) if args else '"%s"' % exe
-    code, out = _run(["schtasks", "/Create", "/TN", LAUNCH_TASK, "/TR", tr, "/SC", "ONCE", "/ST", "23:59",
-                      "/RL", "LIMITED", "/F"])
-    if code == 0:
-        schedtask.fix(LAUNCH_TASK, restart=False)  # altrimenti a batteria Windows non la avvia
+    if schedtask.create(LAUNCH_TASK, exe, args):
         ok = _run(["schtasks", "/Run", "/TN", LAUNCH_TASK])[0] == 0
         if fast:
             threading.Timer(5, lambda: _run(["schtasks", "/Delete", "/TN", LAUNCH_TASK, "/F"])).start()
@@ -616,6 +678,26 @@ def _io_mem_set(pid, io=None, mem=None):
             k32.CloseHandle(h)
     except Exception:
         return False
+
+
+IO_NORMAL, MEM_NORMAL = 2, 5  # i valori normali di Windows
+
+
+def _set_normal(p):
+    """Rimette CPU, disco e memoria di un processo ai valori normali, solo se sono piu' bassi. True se ha cambiato."""
+    changed = False
+    try:
+        if p.nice() in (0x4000, 0x40):
+            p.nice(0x20)
+            changed = True
+        io, mem = _io_mem_get(p.pid)
+        lo_io, lo_mem = io is not None and io < IO_NORMAL, mem is not None and mem < MEM_NORMAL
+        if lo_io or lo_mem:
+            _io_mem_set(p.pid, IO_NORMAL if lo_io else None, MEM_NORMAL if lo_mem else None)
+            changed = True
+    except psutil.Error:
+        pass
+    return changed
 
 
 def _eco(pid, on):
@@ -818,6 +900,70 @@ def _protected(name):
     return n in PROTECT or n.startswith(PROTECT_PREFIX)
 
 
+# ------------------------------------------------------------------ servizi e attivita': rimessi davvero
+def _q(items):
+    return ",".join("'%s'" % str(t).replace("'", "''") for t in items)
+
+
+def _running_services(names):
+    """Quali di questi servizi sono accesi adesso (None se non si riesce a leggere)."""
+    out = []
+    try:
+        for n in names:
+            try:
+                if psutil.win_service_get(n).status() == "running":
+                    out.append(n)
+            except psutil.Error:
+                continue  # non esiste su questo PC
+    except Exception:
+        return None
+    return out
+
+
+def _start_services(names):
+    """Riavvia i servizi. Restituisce quelli da riprovare (il comando non e' arrivato in fondo)."""
+    if not names:
+        return []
+    out = _ps("foreach ($n in @(%s)) { Start-Service -Name $n -ErrorAction SilentlyContinue }; 'FINE'" % _q(names),
+              timeout=180)[1]
+    return [] if "FINE" in out else list(names)
+
+
+def _enable_tasks(tasks):
+    """Riaccende le attivita' pianificate e controlla che lo siano. Restituisce quelle rimaste spente."""
+    if not tasks:
+        return []
+    out = _ps("foreach ($p in @(%s)) { $i = $p.LastIndexOf('\\'); $tp = $p.Substring(0, $i + 1); "
+              "$tn = $p.Substring($i + 1); Enable-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction "
+              "SilentlyContinue | Out-Null; $t = Get-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction "
+              "SilentlyContinue; if ($t -and $t.State -eq 'Disabled') { 'NO:' + $p } }; 'FINE'" % _q(tasks),
+              timeout=120)[1]
+    if "FINE" not in out:
+        return list(tasks)
+    return [l[3:].strip() for l in out.splitlines() if l.startswith("NO:")]
+
+
+def restore_pending(services=(), tasks=()):
+    """Riaccende servizi e attivita' (piu' quelli rimasti in sospeso da prima). Se qualcosa non torna acceso lo
+    annota in PENDING e si riprova piu' tardi: niente resta spento per sempre."""
+    d = _load(PENDING, {})
+    sv = list(dict.fromkeys(list(services) + list(d.get("services") or [])))
+    tk = list(dict.fromkeys(list(tasks) + list(d.get("tasks") or [])))
+    for _ in range(2):
+        sv, tk = _start_services(sv), _enable_tasks(tk)
+        if not sv and not tk:
+            break
+    try:
+        if sv or tk:
+            _save(PENDING, {"services": sv, "tasks": tk, "t": time.time()})
+            log("non ancora riaccesi (si riprova): " + ", ".join(sv + tk))
+        elif d:
+            os.remove(PENDING)
+    except OSError:
+        pass
+    return not sv and not tk
+
+
 # ------------------------------------------------------------------ motore
 class Engine:
     def __init__(self):
@@ -829,6 +975,7 @@ class Engine:
         self.bg_seen = {}  # pid -> create_time gia' valutati (per non rileggere tutto a ogni controllo)
         self.new_ac_exes = []  # (id gioco, exe, anti-cheat) da salvare nella configurazione
         self.slow_pending = None  # opzioni della parte lenta ancora da fare (servizi, manutenzione...)
+        self.shell_thread = None
         self.game_seen = set()  # pid dei giochi gia' visti (anche durante l'attesa per l'anti-cheat)
         try:
             self.cpu = cputopo.decide()
@@ -846,7 +993,10 @@ class Engine:
 
     # -------- diario
     def _jsave(self):
-        _save(JOURNAL, self.j)
+        try:
+            _save(JOURNAL, self.j)
+        except OSError as e:  # il diario in memoria resta valido: non interrompo l'attivazione a meta'
+            log("diario non scritto adesso: %s" % e)
 
     @property
     def active(self):
@@ -897,16 +1047,28 @@ class Engine:
 
     def _pause_maintenance(self):
         """Sospende le attivita' pianificate di manutenzione e la Manutenzione automatica (ripristinate alla fine)."""
-        lst = ",".join("'%s'" % t.replace("'", "''") for t in MAINT_TASKS)
-        code, out = _ps("foreach ($p in @(%s)) { $i = $p.LastIndexOf('\\'); $tp = $p.Substring(0, $i + 1); "
-                        "$tn = $p.Substring($i + 1); $t = Get-ScheduledTask -TaskPath $tp -TaskName $tn "
-                        "-ErrorAction SilentlyContinue; if ($t -and $t.State -ne 'Disabled') { "
-                        "if ($t.State -eq 'Running') { Stop-ScheduledTask -TaskPath $tp -TaskName $tn "
-                        "-ErrorAction SilentlyContinue }; try { Disable-ScheduledTask -TaskPath $tp -TaskName $tn "
-                        "-ErrorAction Stop | Out-Null; 'DIS:' + $p } catch { 'ERR:' + $p } } }; 'FINE'" % lst,
-                        timeout=120)
-        done = [l[4:].strip() for l in out.splitlines() if l.startswith("DIS:")]
-        bad = [l[4:].strip() for l in out.splitlines() if l.startswith("ERR:")]
+        # prima l'elenco di quelle accese, scritto nel diario, e solo dopo le spengo: se il comando si blocca o il PC si
+        # spegne a meta', chi ripristina sa comunque quali riaccendere
+        code, out = _ps("foreach ($p in @(%s)) { $i = $p.LastIndexOf('\\'); $t = Get-ScheduledTask -TaskPath "
+                        "$p.Substring(0, $i + 1) -TaskName $p.Substring($i + 1) -ErrorAction SilentlyContinue; "
+                        "if ($t -and $t.State -ne 'Disabled') { 'ON:' + $p } }; 'FINE'" % _q(MAINT_TASKS), timeout=120)
+        if "FINE" not in out:
+            log("manutenzione non sospesa: elenco delle attivita' non leggibile")
+            return
+        todo = [l[3:].strip() for l in out.splitlines() if l.startswith("ON:")]
+        self.j["maint_tasks"] = list(todo)
+        self._jsave()
+        done, bad = [], []
+        if todo:
+            code, out = _ps("foreach ($p in @(%s)) { $i = $p.LastIndexOf('\\'); $tp = $p.Substring(0, $i + 1); "
+                            "$tn = $p.Substring($i + 1); Stop-ScheduledTask -TaskPath $tp -TaskName $tn "
+                            "-ErrorAction SilentlyContinue; try { Disable-ScheduledTask -TaskPath $tp -TaskName $tn "
+                            "-ErrorAction Stop | Out-Null; 'DIS:' + $p } catch { 'ERR:' + $p } }; 'FINE'" % _q(todo),
+                            timeout=120)
+            done = [l[4:].strip() for l in out.splitlines() if l.startswith("DIS:")]
+            bad = [l[4:].strip() for l in out.splitlines() if l.startswith("ERR:")]
+            if "FINE" not in out:  # interrotto: non so quali ha spento, alla fine le riaccendo tutte
+                done = list(todo)
         self.j["maint_tasks"] = done
         try:
             import winreg as w
@@ -957,12 +1119,22 @@ class Engine:
             self.act("Memoria in standby svuotata (%d MB liberi, %d MB in standby)" % (free, standby))
 
     def _stop_services(self, names):
-        lst = ",".join("'%s'" % n for n in names)
+        on = _running_services(names)
+        if on is not None:
+            if not on:
+                return
+            names = on
+            self.j["services"] = list(on)  # nel diario PRIMA di fermarli
+            self._jsave()
+        # -Force ferma anche i servizi che dipendono da questi: li annoto (DEP:) per riavviare anche loro
         code, out = _ps("foreach ($n in @(%s)) { $s = Get-Service -Name $n -ErrorAction SilentlyContinue; "
-                        "if ($s -and $s.Status -eq 'Running') { try { Stop-Service -Name $n -Force -ErrorAction Stop; "
-                        "'STOP:' + $n } catch { 'ERR:' + $n } } }; 'FINE'" % lst, timeout=120)
+                        "if ($s -and $s.Status -eq 'Running') { $s.DependentServices | Where-Object { $_.Status -eq "
+                        "'Running' } | ForEach-Object { 'DEP:' + $_.Name }; try { Stop-Service -Name $n -Force "
+                        "-ErrorAction Stop; 'STOP:' + $n } catch { 'ERR:' + $n } } }; 'FINE'" % _q(names), timeout=120)
         stopped = [l[5:].strip() for l in out.splitlines() if l.startswith("STOP:")]
-        self.j["services"] = stopped
+        deps = [l[4:].strip() for l in out.splitlines() if l.startswith("DEP:")]
+        self.j["services"] = stopped if "FINE" in out else (on or stopped)
+        self.j["services_dep"] = [d for d in dict.fromkeys(deps) if d not in stopped]
         self._jsave()
         if stopped:
             self.act("Servizi fermati: " + ", ".join(stopped))
@@ -1122,8 +1294,10 @@ class Engine:
             label, cls, gcls = PRIORITY.get(game.get("priority") or "high", PRIORITY["high"])
             if cls != PRIORITY["normal"][1]:
                 try:
-                    info["prev_prio"] = proc.nice()
+                    prev = proc.nice()
+                    info["prev_prio"] = 0x20 if prev in (0x4000, 0x40) else prev
                     proc.nice(cls)
+                    self._game_io(proc, info)
                     self.act("%s (%s): priorita' %s" % (game["name"], info["name"], label))
                 except psutil.AccessDenied:
                     self.err("%s: Windows (o l'anti-cheat) non permette di cambiare la priorita'" % info["name"])
@@ -1135,8 +1309,17 @@ class Engine:
                         self.act("%s: priorita' GPU %s" % (info["name"], label))
                     else:
                         self.err("%s: Windows non ha accettato la priorita' GPU" % info["name"])
+            else:  # "Normale" scelta da te: almeno non sotto il normale
+                _set_normal(proc)
         if opts.get("qos"):
             self._qos_add(info["name"])
+
+    def _game_io(self, proc, info):
+        """Un gioco aperto da un programma abbassato (es. un launcher) eredita disco e memoria a priorita' bassa."""
+        io, mem = _io_mem_get(proc.pid)
+        lo_io, lo_mem = io is not None and io < IO_NORMAL, mem is not None and mem < MEM_NORMAL
+        if (lo_io or lo_mem) and _io_mem_set(proc.pid, IO_NORMAL if lo_io else None, MEM_NORMAL if lo_mem else None):
+            self.act("%s: disco e memoria riportati a priorita' normale" % info["name"])
 
     def _qos_add(self, exe_name):
         pol = "LagDoctor-" + exe_name
@@ -1186,16 +1369,48 @@ class Engine:
             self.bg_seen[p.pid] = ct
             yield p
 
-    def _lower(self, p, io_mem, vendor=False):
-        key = str(p.pid)
-        if key in self.j["bg"]:
+    def _inherited(self, p, ct):
+        """Un programma aperto durante la partita da un programma abbassato nasce gia' abbassato (Windows lo fa
+        ereditare). Lo riconosco dal padre, che e' nel diario; se il padre si e' gia' chiuso, dalla combinazione
+        CPU + disco + memoria tutti bassi. Senza questo, resterebbe rallentato anche dopo la partita."""
+        if p.nice() != 0x4000 or ct < float(self.j.get("since") or 0) - 1:
             return False
         try:
+            ppid = p.ppid()
+        except Exception:
+            return False
+        par = self.j["bg"].get(str(ppid))
+        if par and par[0] <= ct:
+            return True
+        try:
+            if psutil.pid_exists(ppid) and psutil.Process(ppid).create_time() <= ct:
+                return False  # il padre c'e' e non l'ho abbassato io: e' una sua scelta
+        except psutil.Error:
+            pass
+        return _io_mem_get(p.pid) == (IO_LOW, MEM_LOW)
+
+    def _lower(self, p, io_mem, vendor=False, only_inherited=False):
+        key = str(p.pid)
+        try:
+            ct = p.create_time()
+            old = self.j["bg"].get(key)
+            if old and abs(old[0] - ct) < 1:
+                return False
+            name = getattr(p, "info", {}).get("name") or p.name()
             prev = p.nice()
-            if prev != 0x20:  # solo quelli a priorita' Normale
+            if prev != 0x20:  # solo quelli a priorita' Normale...
+                if not self._inherited(p, ct):
+                    return False
+                # ...o nati abbassati per colpa della game mode: alla fine tornano normali anche loro
+                pio, pmem = _io_mem_get(p.pid)
+                self.j["bg"][key] = [ct, 0x20, name, IO_NORMAL if pio is not None and pio < IO_NORMAL else None,
+                                     MEM_NORMAL if pmem is not None and pmem < MEM_NORMAL else None, vendor,
+                                     bool(getattr(self, "_eco_on", False))]
+                return True
+            if only_inherited:
                 return False
             p.nice(0x4000)    # BELOW_NORMAL
-            rec = [p.create_time(), prev, p.info.get("name") or p.name(), None, None, vendor, False]
+            rec = [ct, prev, name, None, None, vendor, False]
             if getattr(self, "_eco_on", False) and _eco(p.pid, True):
                 rec[6] = True
             if io_mem:
@@ -1208,6 +1423,34 @@ class Engine:
         except psutil.Error:
             return False
 
+    @staticmethod
+    def _by_age(procs):
+        """Dal piu' vecchio al piu' nuovo: un padre va annotato prima dei suoi figli."""
+        out = []
+        for p in procs:
+            try:
+                out.append((p.create_time(), p.pid, p))
+            except psutil.Error:
+                continue
+        return [x[2] for x in sorted(out, key=lambda x: x[:2])]
+
+    def _free_protected(self):
+        """Chat vocale, launcher, overlay... aperti durante la partita da un programma abbassato: nati abbassati
+        anche loro, ma sono quelli che la game mode non deve rallentare. Li riporto subito al normale."""
+        for p in psutil.process_iter(["pid", "name"]):
+            n = (p.info["name"] or "").lower()
+            if not _protected(n) or n.startswith(AC_PREFIX) or p.pid in self.game_pids or p.pid in self.game_seen:
+                continue
+            try:
+                ct = p.create_time()
+                if self.bg_seen.get(p.pid) == ct:
+                    continue
+                self.bg_seen[p.pid] = ct
+                if self._inherited(p, ct):
+                    _set_normal(p)
+            except psutil.Error:
+                continue
+
     def lower_background(self, opts=None):
         """Chiamata a ogni giro: abbassa anche i programmi aperti dopo l'avvio del gioco."""
         opts = opts or DEFAULT_OPTS
@@ -1215,14 +1458,26 @@ class Engine:
         self._eco_on = bool(opts.get("eco_bg")) and bool(self.eco.get("apply"))
         changed = 0
         if opts.get("bg_priority"):
-            for p in self._user_bg(only_new=True):
+            for p in self._by_age(self._user_bg(only_new=True)):
                 changed += self._lower(p, io_mem)
         if opts.get("vendor_priority"):
             for p in self._vendor_procs():
                 changed += self._lower(p, io_mem, vendor=True)
+        self._free_protected()
         if changed:
             self._jsave()
         return changed
+
+    def arm_rescue(self):
+        """La game mode non parte con Windows: se il PC si blocca o si spegne durante la partita, all'accensione dopo
+        nessuno rimetterebbe a posto. Preparo un'attivita' che al prossimo accesso ripristina e si cancella da sola
+        (a fine partita la tolgo)."""
+        if self.j.get("rescue"):
+            return
+        cmd = paths.gui_cmd(RESCUE_ARG)
+        if schedtask.create(RESCUE_TASK, cmd[0], subprocess.list2cmdline(cmd[1:]), logon=True, highest=True):
+            self.j["rescue"] = True
+            self._jsave()
 
     # -------- disattivazione
     def restore_shell(self):
@@ -1245,7 +1500,8 @@ class Engine:
                                          for p in psutil.process_iter(["name"])):
             explorer = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe")
             launched = launch_as_user(explorer, fast=True) or launch_as_user(explorer)
-            threading.Thread(target=_hide_minimized_stubs, daemon=True).start()
+            self.shell_thread = threading.Thread(target=_after_shell, daemon=True)
+            self.shell_thread.start()
         j["shell_done"] = True
         self._jsave()
         log("Esplora risorse riaperto" if launched else "Esplora risorse: niente da riaprire")
@@ -1287,12 +1543,20 @@ class Engine:
                 pass
         self.game_pids.clear()
         self.bg_seen.clear()
+        if j.get("bg"):  # programmi aperti dopo l'ultimo controllo da quelli abbassati: anche loro tornano normali
+            try:
+                for p in self._by_age(psutil.process_iter(["pid", "name"])):
+                    if not (p.info["name"] or "").lower().startswith(AC_PREFIX):
+                        self._lower(p, False, only_inherited=True)
+            except Exception as e:
+                log("programmi aperti durante la partita: %s" % e)
         for key, rec in list(j.get("bg", {}).items()):
             ct, prev = rec[0], rec[1]
             try:
                 p = psutil.Process(int(key))
                 if abs(p.create_time() - ct) < 1:
-                    p.nice(prev)
+                    if p.nice() == 0x4000:  # se nel frattempo l'hai cambiata tu (o il programma), resta com'e'
+                        p.nice(prev)
                     if len(rec) > 4 and (rec[3] is not None or rec[4] is not None):
                         _io_mem_set(p.pid, rec[3], rec[4])
                     if len(rec) > 6 and rec[6]:
@@ -1301,17 +1565,10 @@ class Engine:
                 pass
         for pol in j.get("qos", []):
             _ps("Remove-NetQosPolicy -Name '%s' -Confirm:$false -ErrorAction SilentlyContinue" % pol, timeout=60)
-        if j.get("services"):
-            lst = ",".join("'%s'" % n for n in j["services"])
-            _ps("foreach ($n in @(%s)) { Start-Service -Name $n -ErrorAction SilentlyContinue }" % lst, timeout=180)
         for exe in j.get("restart", []):
             if os.path.isfile(exe):
                 launch_as_user(exe, "/background")
-        if j.get("maint_tasks"):
-            lst = ",".join("'%s'" % t.replace("'", "''") for t in j["maint_tasks"])
-            _ps("foreach ($p in @(%s)) { $i = $p.LastIndexOf('\\'); Enable-ScheduledTask -TaskPath "
-                "$p.Substring(0, $i + 1) -TaskName $p.Substring($i + 1) -ErrorAction SilentlyContinue | Out-Null }"
-                % lst, timeout=120)
+        restore_pending(list(j.get("services") or []) + list(j.get("services_dep") or []), j.get("maint_tasks") or [])
         if j.get("maint_prev") is not None:
             try:
                 import winreg as w
@@ -1326,6 +1583,8 @@ class Engine:
             _run(["powercfg", "/setactive", j["power_prev"]])
         if j.get("timer"):
             _timer(False)
+        if j.get("rescue"):
+            _run(["schtasks", "/Delete", "/TN", RESCUE_TASK, "/F"])
         self.j = None
         try:
             os.remove(JOURNAL)
@@ -1341,6 +1600,7 @@ class Watcher:
         self.cfg, self.cfg_mtime = load_config(), None
         self.cache = {}  # pid -> (create_time, game or None)
         self.last_seen = 0
+        self.last_pending = time.time()
         self.known_pids = set()
         self.stop = threading.Event()
         self.last_status = 0
@@ -1351,7 +1611,15 @@ class Watcher:
         except OSError:
             m = None
         if m != self.cfg_mtime:
-            self.cfg, self.cfg_mtime = load_config(), m
+            try:
+                self.cfg = load_config()
+            except OSError as e:  # occupato: tengo le impostazioni che ho e rileggo al prossimo giro
+                log("impostazioni non rilette adesso: %s" % e)
+                return
+            self.cfg_mtime = m
+            # giochi aggiunti, tolti o spenti: i programmi gia' aperti vanno riconosciuti da capo
+            self.cache.clear()
+            self.known_pids = set()
             try:
                 ifeo_sync(self.cfg)
             except Exception as e:
@@ -1370,20 +1638,22 @@ class Watcher:
         c = self.cache.get(p.pid)
         if c and c[0] == ct:
             return c[1]
-        found = None
+        found, retry = None, False
         try:
             name, exe = p.name(), None
             try:
                 exe = p.exe()
             except psutil.Error:
-                pass
+                if time.time() - ct < 10:  # appena nato, percorso non ancora leggibile: riguardo al prossimo giro
+                    retry = True
             for g in games:
                 if G.matches(g, name, exe, lambda: " ".join(p.cmdline())):
                     found = g
                     break
         except psutil.Error:
             pass
-        self.cache[p.pid] = (ct, found)
+        if found or not retry:
+            self.cache[p.pid] = (ct, found)
         return found
 
     def _remember_ac(self, items):
@@ -1405,9 +1675,13 @@ class Watcher:
         e = self.engine
         procs = {str(pid): {k: i.get(k) for k in ("name", "game", "create", "prio_key", "anticheat", "gpu_set")}
                  for pid, i in e.game_pids.items()}
-        _save(STATUS, {"pid": os.getpid(), "updated": now, "active": e.active, "cpu": e.cpu, "procs": procs,
-                       "games": sorted({i["game"] for i in e.game_pids.values()}) or running_games,
-                       "since": (e.j or {}).get("since"), "actions": e.actions[-40:], "errors": e.errors[-20:]})
+        try:
+            _save(STATUS, {"pid": os.getpid(), "updated": now, "active": e.active, "cpu": e.cpu, "procs": procs,
+                           "games": sorted({i["game"] for i in e.game_pids.values()}) or running_games,
+                           "since": (e.j or {}).get("since"), "actions": e.actions[-40:], "errors": e.errors[-20:]})
+        except OSError as x:  # serve solo all'interfaccia: non deve mai interrompere la game mode
+            self.last_status = 0
+            log("stato non scritto adesso: %s" % x)
 
     def tick(self):
         self._reload()
@@ -1433,13 +1707,12 @@ class Watcher:
         if running:
             self.last_seen = time.time()
             if not e.active:
+                e.slow_pending = opts  # la parte lenta dopo, quando il gioco ha gia' la priorita'
                 e.activate(opts, sorted({g["name"] for _, g in running.values()}))
                 e.game_seen = set(running)
                 if opts.get("bg_priority") or opts.get("vendor_priority"):
                     e.lower_background(opts)  # subito: e' quello che libera il processore per il gioco
                 self.write_status([], force=True)
-                e.slow_pending = opts  # la parte lenta dopo, quando il gioco ha gia' la priorita'
-
             e.game_seen = set(running)  # mai abbassare la priorita' di un gioco, nemmeno nell'attesa iniziale
             for pid, (p, g) in running.items():
                 if pid not in e.game_pids:
@@ -1453,11 +1726,16 @@ class Watcher:
             if e.slow_pending is not None and (e.game_pids or not any(p for p, _ in running.values()
                                                                         if self._young(p))):
                 o, e.slow_pending = e.slow_pending, None
+                if not autostart_of(cfg)[0]:
+                    e.arm_rescue()
                 e.activate_slow(o)  # servizi, manutenzione, RAM: richiedono secondi, ora il gioco e' gia' servito
                 self.write_status([], force=True)
             if e.new_ac_exes:
-                self._remember_ac(e.new_ac_exes)
-                e.new_ac_exes = []
+                try:
+                    self._remember_ac(e.new_ac_exes)
+                    e.new_ac_exes = []
+                except OSError as x:
+                    log("anti-cheat da ricordare al prossimo giro: %s" % x)
             for pid in [x for x in e.game_pids if x not in running]:
                 del e.game_pids[pid]
             if opts.get("bg_priority") or opts.get("vendor_priority"):
@@ -1469,13 +1747,22 @@ class Watcher:
                 k = e.kill_maintenance()  # partiti da altro (raro): chiusi, senza attivita' che li rilanci
                 if k:
                     e.act("Manutenzione chiusa di nuovo: " + ", ".join(k))
-        elif e.active and time.time() - self.last_seen > SHELL_GRACE and e.j and e.j.get("explorer") \
+        elif e.active and time.time() - self.last_seen > self._shell_grace() and e.j and e.j.get("explorer") \
                 and not e.j.get("shell_done") and time.time() - self.last_seen <= GRACE:
             e.restore_shell()  # barra delle applicazioni subito; il resto dopo l'attesa normale
         elif e.active and time.time() - self.last_seen > GRACE:
             e.deactivate()
             self.write_status([], force=True)
+        elif not e.active and time.time() - self.last_pending > 300:
+            self.last_pending = time.time()
+            if os.path.exists(PENDING):
+                restore_pending()
         self.write_status([])
+
+    def _shell_grace(self):
+        """Quanto aspettare prima di riaprire Esplora risorse dopo la chiusura del gioco."""
+        since = float((self.engine.j or {}).get("since") or 0)
+        return SHELL_GRACE_START if self.last_seen - since < SHELL_START else SHELL_GRACE
 
     @staticmethod
     def _young(p):
@@ -1527,9 +1814,14 @@ class Watcher:
         if self.engine.active:  # modifiche rimaste da una sessione interrotta (PC spento, crash)
             self.engine.deactivate("ripristino dopo un'interruzione")
         try:
+            if time.time() - os.path.getmtime(STOP_FLAG) < 180:
+                log("Aggiornamento in corso: non parto adesso")  # riavviata da Windows mentre si sostituiscono i file
+                return
             os.remove(STOP_FLAG)
         except OSError:
             pass
+        if os.path.exists(PENDING):
+            restore_pending()
         while not self.stop.is_set():
             self._reload()
             if not self.cfg.get("enabled") or os.path.exists(STOP_FLAG):
@@ -1549,8 +1841,11 @@ class Watcher:
                 if self._quick_check():
                     break
         self.engine.deactivate("game mode spenta")
-        _save(STATUS, {"pid": None, "updated": time.time(), "active": False, "games": [], "actions": [],
-                       "errors": []})
+        try:
+            _save(STATUS, {"pid": None, "updated": time.time(), "active": False, "games": [], "actions": [],
+                           "errors": []})
+        except OSError as e:
+            log("stato non scritto: %s" % e)
         log("Game mode chiusa")
 
 
@@ -1565,7 +1860,15 @@ def _single_instance():
 def main():
     if not _single_instance():
         return
-    w = Watcher()
+    for n in range(10):
+        try:
+            w = Watcher()
+            break
+        except OSError as e:
+            log("impostazioni non leggibili all'avvio: %s" % e)
+            if n == 9:
+                raise
+            time.sleep(3)
     try:
         import signal
         signal.signal(signal.SIGTERM, lambda *a: w.stop.set())
@@ -1648,6 +1951,7 @@ def enable():
     apply_autostart(c)
     cmd = paths.gui_cmd("--gamemode")
     if not daemon_pid():
+        _clear_stop_flag()
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True
 
@@ -1692,7 +1996,14 @@ def disable():
 STOP_FLAG = os.path.join(ROOT, "gamemode_ferma.flag")
 
 
-def stop_for_update(timeout=15):
+def _clear_stop_flag():
+    try:
+        os.remove(STOP_FLAG)
+    except OSError:
+        pass
+
+
+def stop_for_update(timeout=60):
     """Ferma il programma invisibile (ripristinando tutto) senza spegnere la game mode: serve per aggiornare."""
     if not daemon_pid():
         return
@@ -1723,16 +2034,35 @@ def ensure_running():
     except Exception as e:
         log("avvio con Windows non ricreato: %s" % e)
     if not daemon_pid():
+        _clear_stop_flag()
         subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW | 0x00000008, cwd=paths.APP_DIR)
     return True
 
 
 def recover():
     """Se il programma invisibile non gira ma ci sono modifiche rimaste (crash, PC spento), le annulla."""
-    if os.path.exists(JOURNAL) and not daemon_pid():
+    if daemon_pid():
+        return False
+    if os.path.exists(JOURNAL):
         Engine().deactivate("ripristino da LagDoctor")
         return True
+    if os.path.exists(PENDING):
+        restore_pending()
     return False
+
+
+def rescue_main():
+    """LagDoctor.exe --ripristina-partita: al primo accesso dopo un blocco durante la partita (vedi arm_rescue)."""
+    try:
+        if not daemon_pid() and os.path.exists(JOURNAL):
+            e = Engine()
+            e.deactivate("PC spento o bloccato durante la partita")
+            if e.shell_thread:
+                e.shell_thread.join(30)
+        elif os.path.exists(PENDING):
+            restore_pending()
+    finally:
+        _run(["schtasks", "/Delete", "/TN", RESCUE_TASK, "/F"])
 
 
 # ------------------------------------------------------------------ verifica dal vivo

@@ -23,6 +23,7 @@ PROVE = [
     ("t_guard_ov.py", "guardiano degli overlay"),
     ("t_gamemode.py", "game mode: attivazione, ripristino, crash, spegnimento durante il gioco"),
     ("t_gm_new.py", "game mode: manutenzione, scheda video preferita, memoria standby"),
+    ("t_gm_stabile.py", "game mode: file occupati, giochi aggiunti da aperti, programmi figli, riaccensione sicura"),
     ("t_shell.py", "game mode: Esplora risorse chiuso e riaperto"),
     ("t_autostart2.py", "processi in background all'avvio"),
     ("t_pulitore.py", "Pulitore: stima di WinSxS dall'uscita di DISM"),
